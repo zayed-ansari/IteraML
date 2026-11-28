@@ -1,0 +1,5 @@
+Target: price
+Task: regression
+Models: GradientBoostingRegressor(n_estimators=2000, learning_rate=0.01, max_depth=3, subsample=0.8, random_state=42),GradientBoostingRegressor(n_estimators=1500, learning_rate=0.02, max_depth=4, subsample=0.8, random_state=42),GradientBoostingRegressor(n_estimators=2500, learning_rate=0.005, max_depth=3, subsample=0.8, random_state=42)
+Metric: MAE and R² on the original price scale
+Reasoning: The goal is to predict the continuous target "price".  The previous best model was a GradientBoostingRegressor with an R² of 0.6588.  To push the score above the target 0.67 we will keep the same model type but perform a modest hyper‑parameter search on two key knobs: the number of trees (n_estimators) and the learning rate (learning_rate).  This single change is expected to improve the bias‑variance trade‑off without altering the feature set or the preprocessing pipeline.

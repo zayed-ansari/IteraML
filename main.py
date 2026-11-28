@@ -1,0 +1,884 @@
+import shutil 
+import pandas as pd
+import os 
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+from typing import TypedDict, Annotated 
+import operator
+import subprocess
+import sys
+from typing import Literal
+from langchain_ollama import ChatOllama
+import sklearn, pandas
+import json
+import argparse
+from langgraph.types import interrupt
+from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.postgres import PostgresSaver
+from pathlib import Path
+from langchain_core.messages import (
+    AnyMessage, # any kind of message is stored
+    HumanMessage, # the message sent by user
+    AIMessage, # the message given ai
+    SystemMessage # the prompts given
+)
+from langchain_groq import ChatGroq
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+
+from tools import inspect_dataset, inspect_target, evaluate_models
+from langchain_core.tools import tool
+load_dotenv()
+
+llm = ChatOllama(
+    model="gpt-oss:20b",
+    base_url="http://localhost:11434",
+    temperature=0,
+    num_ctx=16384,
+    reasoning="low"
+)
+
+class Plan(BaseModel):
+    task_type: Literal["classification", "regression"]
+    drop_columns: list[str]
+    reasoning: str
+    target_column: str
+    preprocessing: list[str]
+    models_to_try: list[str]
+    metric: str
+    dependencies: list[str]
+    dependency_logs: str
+    requested_target: str
+
+class CodeOutput(BaseModel):
+    explaination: str
+    language: str
+    code: str
+
+class MLProjectState(TypedDict):
+    messages: Annotated[list[AnyMessage], operator.add]
+
+    # user input
+    user_query: str
+    dataset_name: str
+
+    # analyst output
+    dataset_details: str
+    project_plan: str
+
+    # coder output
+    generated_code: str
+
+    # save code
+    saved_code: str
+
+    # executor output
+    execution_status: str
+    execution_logs: str
+    iteration: int
+
+    # evaluator output
+    evaluation_result: str
+    next_agent: str
+    
+    # retry output
+    retry_feedback: str
+    retry_decision: str
+
+    # workflow tracking 
+    llm_calls: int
+    iteration: int
+    dependencies: str
+    requirements_needed: str
+    installed_packages: str
+    plan_text: str
+    plan:Plan
+    plan_text: str
+    problems: list[str]
+    plan_attempts: int
+    feedback: str
+    best_score: float
+    history: Annotated[list, operator.add] 
+    target_score: float
+    improve_attempts: int
+    last_improve_feedback: str
+    fatal_error: str
+    target_stats: dict
+    outlier_report: str
+
+class RetryDecision(BaseModel):
+    responsible_node: Literal["analyst", "coder"]
+    reason: str
+
+def profile_df(df: pd.DataFrame) -> str:
+    rows = []
+    for c in df.columns:
+        s = df[c]
+        rows.append(
+            f"- {c}: dtype={s.dtype}, unique={s.nunique()}, "
+            f"missing={s.isna().sum()}, sample={s.dropna().unique()[:5].tolist()}"
+        )
+    return f"{len(df)} rows\n" + "\n".join(rows)
+
+# Structuring the LLM to give output in a format
+structured_llm = llm.with_structured_output(Plan)
+code_llm = llm.with_structured_output(CodeOutput)
+routing_llm = llm.with_structured_output(RetryDecision)
+MAX_ATTEMPTS = 3
+
+
+# Analyst Node -> The START of the node who work is to work around the dataset and build a plan which will become input for the coder node
+def analyst_node(state: MLProjectState):
+    details = inspect_dataset.invoke({"file_path": state["dataset_name"]})
+    prompt = f"""User goal: {state['user_query']}
+
+            Dataset summary:
+            {details}
+
+            Write the ML plan."""
+    if state.get("problems"):
+        prompt += (
+            f"\n\nYour previous plan was REJECTED by validation:\n"
+            f"{state['problems']}\n"
+            f"Previous plan:\n{state.get('plan_text', '')}\n"
+            "Fix these problems."
+        )
+
+    if state.get("retry_feedback"):
+        prompt += (
+            f"\n\nIMPORTANT: Your previous plan led to a failure.\n"
+            f"{state['retry_feedback']}\n\n"
+            f"Previous plan:\n{state.get('plan_text', '')}\n"
+            "Revise the plan to avoid this."
+        )
+
+    if state.get("feedback"):
+        prompt += (
+            f"\n\nIMPORTANT: Your previous plan ran successfully "
+            f"but did not meet the target score.\n"
+            f"{state['feedback']}\n\n"
+            f"Previous plan:\n{state.get('plan_text', '')}\n"
+            "Improve the ML approach while keeping the same task type "
+            "and target column."
+        )
+    try:
+         plan = structured_llm.invoke([
+        SystemMessage(content=(
+            f"""You are a data analyst. Given a dataset summary and the user's goal, 
+            write a short ML plan and list all Python dependencies required to build the code.Also perform Exploratory Data Analysis on the dataset using matplotib and seaborn libraries just minimal EDA that's it, and it should store the image in the present working directory. Save the image using matplotlib imsave module
+            STRICT OUTPUT RULES:
+            - Use ASCII characters ONLY (Unicode code points 0-127).
+            - Use the regular hyphen-minus character (-), never en dash (–) or em dash (—).
+            - Do not use curly quotes. Use regular quotes (" or ').
+            - Do not use Unicode bullets or special symbols.
+            - Write plain text suitable for saving into a requirements.txt file.
+            - Dependency names must be valid PyPI package names.
+            Set requested_target to the target column name the user wrote, copied exactly,
+            even if it does not exist in the dataset. If the user named none, use "".
+            Never replace a name the user wrote with a different column.
+            If a column is dominated by one value (such as 0), consider whether that 
+            value means 'none' or 'missing', and if so plan an indicator feature for it.
+            For classification, the target must be a categorical/binary column with few unique values
+            (e.g. 0/1). Never choose a continuous measurement as the target. Prefer a column named
+            like outcome, class, label, or target.
+            Report MAE alongside R².
+            For regression tasks, inspect the target distribution.
+
+            Consider:
+            - Maximum versus 99th percentile
+            - Number of IQR outliers
+
+            Use these statistics to decide whether target transformation
+            or outlier handling should be considered.
+
+            Never remove outliers unless drop_outliers is enabled.
+            Always report MAE and R² on the original target scale.
+            Installed versions: scikit-learn {sklearn.__version__}, pandas {pandas.__version__} and apply the version number only for these two don't use it for other libraries. Use only APIs that exist in these versions.")"""
+        )),
+        HumanMessage(content=prompt),
+
+    ])
+         
+    except Exception as e:
+        return {
+            "problems": [f"Analyst could not produce a plan: {e}"],
+            "plan_attempts": state.get("plan_attempts", 0) + 1,
+            "plan_status": "failed"
+        }   
+    target_stats = {}
+
+    if plan.task_type == "regression":
+        df = pd.read_csv(state["dataset_name"])
+
+        if plan.target_column in df.columns:
+             target_stats = inspect_target(
+            df,
+            plan.target_column
+        )
+    return {
+        "plan": plan,
+        "plan_text": plan.model_dump_json(indent=2),
+        "dataset_details": str(details),
+        "target_stats": target_stats,
+        "project_plan": plan.model_dump_json(),
+        "llm_calls": state.get("llm_calls", 0) + 1,
+        "messages": [AIMessage(content="Analysis done")],
+        "dependencies": plan.dependencies
+    }
+
+# Validates whether the target column specified by the user is present or not 
+def validate(df, plan: Plan) -> list[str]:
+    problems = []
+    if plan.target_column not in df.columns:
+        return [f"target '{plan.target_column}' is not a column"]
+    y = df[plan.target_column]
+
+    if y.isna().all():
+        problems.append("target is entirely missing")
+
+    if plan.task_type == "classification":
+        counts = y.value_counts()
+        if y.nunique() > max(20, 0.05 * len(y)):
+            problems.append(f"target '{plan.target_column}' has {y.nunique()} unique values "
+                            f"for {len(y)} rows, so it looks continuous. Choose a categorical target.")
+        if counts.min() < 2:
+            problems.append("some classes have only 1 sample")
+    else:
+        if not pd.api.types.is_numeric_dtype(y):
+            problems.append("regression target is not numeric")
+    return problems
+
+def validator_node(state: MLProjectState):
+    plan = state.get("plan")
+
+    if plan is None:
+        return {
+            "problems": state.get("problems") or ["No plan was produced."],
+            "plan_attempts": state.get("plan_attempts", 0) + 1,
+        }
+
+    df = pd.read_csv(state["dataset_name"])
+    req = plan.requested_target.strip()
+    if req and req not in df.columns:          
+        return {
+            "fatal_error": f"Target '{req}' is not in the dataset. Columns: {list(df.columns)}",
+            "problems": [],
+            "plan_attempts": state.get("plan_attempts", 0) + 1,
+        }
+    problems = validate(df, plan)
+    return {
+        "problems": problems,
+        "plan_attempts": state.get("plan_attempts", 0) + 1 if problems else 0,
+    }
+
+# Used to creates requirement file which is given by the analyst node and becomes input for this node
+def requirements(state:MLProjectState):
+    lib_needed = state['dependencies']
+    with open("requirements.txt", "w") as f:
+        for item in lib_needed:
+            f.write(item + "\n")
+    return{
+        "requirements_needed": "requirements.txt"
+    }
+
+def install_dependencies(state: MLProjectState):
+    
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-r",
+            "requirements.txt"
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=300
+    )
+    if result.returncode != 0:
+        print("Dependency installation Failed!")
+        print("\nSTDOUT:\n", result.stdout)
+        print("\nSTDERR:\n", result.stderr)
+        return {
+            "execution_status": "error",
+            "retry_feedback": result.stderr
+        }
+    return {
+            "messages": [AIMessage(content="Dependencies installed successfully")],
+            "dependency_logs": result.stdout
+
+    }
+
+# Coding Node -> The node which does all the coding work, from importing libraries till writing the evalution metrics
+def coding_node(state: MLProjectState):
+
+    query = state["plan_text"]
+    dataset = state["dataset_name"]
+    prompt = f"ML plan: {state['plan_text']}\nDataset path: {state['dataset_name']}"
+    if state.get("retry_feedback"):
+        prompt += (
+            f"\n\nIMPORTANT: this is a retry.\n{state['retry_feedback']}\n\n"
+            f"Previous script:\n{state.get('generated_code', '')}\n\n"
+            "Fix the underlying issue. Do not repeat the same mistake. "
+            "Return the full corrected script."
+        )
+    response = llm.invoke([
+        SystemMessage(content=(
+
+                """You are an expert ML engineer. Write ONE complete Python script.
+
+                Give the code which executes, loads the CSV, preprocesses it, splits train/validation, trains the models in the plan, evaluates with the plan's metric, and makes sure to use the updated metrics.
+
+                **Evaluation rules (follow exactly):**
+
+                - If the task is classification: report accuracy, f1 (weighted), and a confusion matrix. Add roc_auc only if the target is binary. Never compute mse, rmse, mae or r2.
+                - If the task is regression: report r2, rmse and mae. Compute rmse with sklearn.metrics.root_mean_squared_error. If the installed scikit-learn version does not provide this function, use a NumPy-based compatibility fallback to calculate RMSE. Never use accuracy or a confusion matrix.
+                - Save only ONE main score per model to results.json, as a number where higher is better: accuracy for classification, r2 for regression.
+                - Save results.json as {"ModelName": score}, one entry per model. Never use a metric name as a key.
+                - For OneHotEncoder(handle_unknown="ignore"), avoid deprecated or removed arguments. Detect whether the installed version supports sparse_output or sparse and use the compatible argument.
+                - Every score must be measured the same way: 5-fold cross-validated main score on the training data. Use accuracy for classification and r2 for regression. Report the held-out test score of the final best model separately in the printed output.
+                - THIS IS MANDATORY! Use random_state=42 for the split and if 'random_state' is in the models parameter then used it there too. Use cross-validation to compute the score for each model.
+                - For classification, use StratifiedKFold with shuffle=True and random_state=42. For regression, use KFold with shuffle=True and random_state=42.
+                - Ensure the number of CV folds is valid for the training data. For classification, the number of folds must not exceed the number of samples in the smallest class. For regression, ensure each validation fold has enough samples for the R2 calculation. Use fewer folds only when 5-fold CV is not statistically possible, and clearly report the reason. Never allow an invalid CV configuration to silently fail.
+                - Ensure all CV scores are computed using only the training partition, not the held-out test data.
+                - The results.json main score must be the mean cross-validation score, not the held-out test score. Print held-out test metrics separately.
+
+                Put only raw Python in the code field and don't add any text like ```python. Just pure Python code.
+
+                Before generating code, verify that every column reference belongs to the DataFrame being accessed. Remember that after separating features and target, the target column is no longer part of X. Use the original DataFrame or the separate target variable when performing target-based calculations.
+
+                **When generating preprocessing code:**
+
+                1. Never assume that all columns not explicitly listed as categorical are numeric.
+                2. Identify categorical columns dynamically using pandas select_dtypes.
+                3. Identify numerical columns dynamically using pandas select_dtypes.
+                4. Never apply StandardScaler to string columns.
+                5. Identify high-cardinality categorical features and identifier-like or free-text columns.
+
+                - Use unique-value counts and cardinality ratios (unique values / total rows) to identify them.
+                - Do not automatically one-hot encode such columns.
+                - Drop columns that are primarily identifiers or have little meaningful predictive information.
+                - If a high-cardinality feature contains useful information, choose an appropriate encoding strategy and justify the choice.
+                - Do not drop potentially useful features solely because they have many unique values.
+                - Make cardinality-based decisions using the training data rather than fitting preprocessing decisions using the held-out test data.
+
+                6. Use ColumnTransformer to apply the appropriate transformations to each feature type.
+                7. Ensure all columns passed to the preprocessing pipeline are handled appropriately.
+                8. Use exactly the plan's target_column as y. For classification, only pass stratify=y to train_test_split if every class has at least 2 samples and the resulting split can accommodate every class; otherwise omit stratify.
+                9. Handle datetime and boolean columns explicitly. Do not silently pass unsupported column types into StandardScaler or OneHotEncoder.
+                10. Ensure that preprocessing is fitted only on training data through the pipeline, preventing data leakage.
+                11. never mix transformed and original units in metrics
+                12. The speed rules: n_jobs=-1, min_frequency for one-hot (a starting value of 20), and a fraction of features per split for forest regressors.
+
+                **PIPELINE STRUCTURE AND SAMPLING RULES (VERY IMPORTANT):**
+
+                1. If the ML plan requires sampling techniques such as SMOTE, SMOTENC, RandomUnderSampler or RandomOverSampler, use imblearn.pipeline.Pipeline.
+                2. If no sampling technique is required, a normal sklearn.pipeline.Pipeline is acceptable.
+                3. When using imblearn.pipeline.Pipeline, NEVER place another sklearn.pipeline.Pipeline or imblearn.pipeline.Pipeline directly as an intermediate step in its steps list.
+                4. This restriction applies to direct intermediate steps only. It does NOT prohibit using sklearn.pipeline.Pipeline objects inside a ColumnTransformer. Numerical and categorical preprocessing pipelines inside a ColumnTransformer are valid.
+                5. Prefer the following structure when sampling is required:
+
+                - A ColumnTransformer as the preprocessing step.
+                - A sampler as a separate step after preprocessing.
+                - The final machine learning estimator as the last step.
+
+                6. Example of the expected structure:
+
+                preprocessor = ColumnTransformer([...])
+
+                pipeline = ImbPipeline([
+                    ("preprocessor", preprocessor),
+                    ("sampler", SMOTE(random_state=42)),
+                    ("model", estimator)
+                ])
+
+                7. Do not put a sampler inside a normal sklearn Pipeline or directly inside a ColumnTransformer. Samplers must use the appropriate imblearn pipeline mechanism.
+                8. Ensure that all intermediate steps in an imblearn Pipeline implement the appropriate transformation or sampling interface. Do not use a Pipeline object as a direct intermediate step.
+                9. Ensure the last step is a valid estimator implementing fit and predict.
+                10. Do not perform SMOTE, oversampling or undersampling before train_test_split.
+                11. Do not manually resample the complete training dataset before cross-validation. The sampler must execute inside the pipeline so that resampling happens independently within each CV training fold.
+                12. Check whether the selected sampler is feasible for the available class distribution. For example, SMOTE requires sufficient minority-class samples for its k_neighbors setting. Adjust the sampler parameters when possible or choose an appropriate alternative when SMOTE cannot be applied.
+                13. If a sampler is used, ensure that the preprocessing representation is compatible with that sampler.
+                14. Use the complete pipeline as the estimator passed to cross-validation, GridSearchCV or RandomizedSearchCV.
+                15. Ensure hyperparameter names match the actual pipeline step names, using the correct double-underscore notation, such as model__n_estimators.
+                16. Do not create unnecessary nested pipelines. Prefer a ColumnTransformer for combining multiple preprocessing operations.
+                
+                **MODEL TRAINING AND HYPERPARAMETER SEARCH:**
+
+                1. Train every model specified in the ML plan.
+                2. Use separate pipeline instances for different models.
+                3. Ensure all models are evaluated using the same CV strategy and scoring metric.
+                4. Ensure the estimator passed to GridSearchCV or RandomizedSearchCV is the complete preprocessing, sampling and model pipeline.
+                5. Ensure all parameter grid keys correspond to actual named pipeline steps and estimator parameters.
+                6. During debugging, use error_score='raise' in hyperparameter search so that the actual underlying exception is exposed instead of hiding it behind multiple failed-fit warnings.
+                7. Do not silently discard models when they fail. Report the model name and the underlying reason for failure.
+                8. never mix transformed and original units in metrics
+                9. The speed rules: n_jobs=-1, min_frequency for one-hot (a starting value of 20), and a fraction of features per split for forest regressors.
+                **VALIDATION BEFORE RETURNING THE CODE:**
+
+                Before generating the final script, verify:
+
+                - All imports are correct.
+                - All referenced variables are defined before use.
+                - Every DataFrame column reference is valid.
+                - The target column exists in the original DataFrame.
+                - The target is separated from X correctly.
+                - Pipeline steps are valid.
+                - No nested Pipeline is used as a direct intermediate step inside imblearn.Pipeline.
+                - ColumnTransformer correctly handles numerical, categorical and other supported feature types.
+                - The sampler is placed after preprocessing and before the estimator.
+                - No data leakage occurs during splitting, preprocessing, sampling or cross-validation.
+                - Hyperparameter names in RandomizedSearchCV or GridSearchCV match the actual pipeline step names.
+                - The scoring metric is appropriate for the classification or regression task.
+                - The pipeline can be cloned by scikit-learn.
+                - The code is compatible with the installed library versions.
+                - results.json contains only the intended main score per model.
+                - The generated script is complete and executable.
+                - never mix transformed and original units in metrics
+                If any configuration is invalid, fix it before returning the code rather than silently generating potentially failing code.
+              
+                **EXTERNAL EVALUATION MODULE:**
+
+                - A local evaluation.py module already exists.
+                - Import evaluate_models from evaluation.
+                - Function signature:
+                evaluate_models(pipelines, X_train, y_train,
+                                X_test, y_test, task_type)
+                - Pass a dictionary of model names and complete pipelines.
+                - Use tuned pipelines when hyperparameter tuning is performed.
+                - Evaluate all successful candidate models during final evaluation.
+                - Do not regenerate or duplicate the evaluation function.
+                - Do not add evaluation to requirements.txt.
+                - Keep results.json restricted to mean CV scores.
+                - Never use test metrics for model selection or improvement.
+                **LIBRARY COMPATIBILITY:**
+
+                1. Generate code compatible with the installed versions of pandas, scikit-learn, imbalanced-learn and other libraries.
+                2. Detect installed API support where necessary instead of assuming the latest version.
+                3. Do not use deprecated or removed parameters.
+                4. OneHotEncoder: always use sparse_output=False. NEVER use the argument 'sparse', it was removed from scikit-learn.
+                5. For RMSE, use sklearn.metrics.root_mean_squared_error when available and a NumPy-based compatibility fallback otherwise.
+                6. Do not assume that the latest library versions are installed.
+                7. Ensure imbalanced-learn and scikit-learn are installed in compatible versions if the plan requires imbalanced-learn. Do not silently change the environment or fabricate compatibility.
+
+                Return the complete corrected Python script, with no markdown fences or explanations."""
+
+        )),
+
+        HumanMessage(content=prompt)
+    ])
+
+    return {
+        "generated_code": response.content,
+        "messages": [response],
+        "llm_calls": state.get("llm_calls",0) + 1,
+        "iteration": state.get("retry_count",0) +1,
+    }
+# Saving the code in a file
+def save_gen_code(state: MLProjectState):
+    raw_output = state['generated_code']
+    best_score = state["best_score"]
+
+    if 'code:="' in raw_output:
+        code = raw_output.split('code:="', 1)[1].rsplit('"', 1)[0]
+    else:
+        code = raw_output
+    if state.get("iteration", 0) == 0:
+        code = "import some_library_that_does_not_exist\n" + code   # TEMP TEST
+
+    with open("model.py", 'w', encoding="utf-8") as f:
+        f.write(code.strip())
+
+    return {
+        "saved_code": "model.py",
+        "messages": [AIMessage(content="Saved code to model.py")]
+    }
+
+# Executor Node -> The node which executes the saved model file using subprocess and sys modules
+def executor_node(state: MLProjectState):
+    errors = ""
+    logs = ""
+    returncode = 1
+
+    if os.path.exists("results.json"): 
+        os.remove("results.json")
+
+    try:
+        result = subprocess.run([sys.executable, "model.py"],
+                                capture_output=True, text=True, timeout=120)
+        status = "success" if result.returncode == 0 else "failed"
+        logs, errors, returncode = result.stdout, result.stderr, result.returncode
+    except subprocess.TimeoutExpired:
+        status = "failed"
+        logs = "Script timed out after 120 seconds"
+
+    with open("output.txt", "w", encoding="utf-8") as f:
+        f.write("MODEL OUTPUT:\n" + logs + "\n\nWARNINGS / ERRORS:\n" + errors)
+
+    update = {
+        "execution_status": status,
+        "execution_logs": logs,
+        "evaluation_result": errors if returncode != 0 else "",
+        "messages": [AIMessage(content="Code executed")],
+    }
+
+    if status == "success":
+        try:
+            with open("results.json") as f:
+                scores = json.load(f)
+            new_score = max(scores.values())
+            prev_best = state.get("best_score", 0)
+            if new_score > prev_best:
+                        shutil.copy("model.py", "best_model.py")   
+                        
+            update["best_score"] = max(prev_best, new_score)
+            update["best_score"] = max(state.get("best_score", 0), new_score)
+            update["history"] = [{"models": list(scores.keys()), "scores": scores,
+                                 "feedback_used": state.get("feedabck"), 
+                                 "feedback_used": state.get("last_improve_feedback", ""),}]
+        except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
+            update["execution_status"] = "failed"
+            update["evaluation_result"] = (
+                "Script ran but did not write a valid results.json "
+                "with a numeric score per model."
+            )
+
+    return update
+
+# Scoring -> based on the scores this will route back to either diagnose, finalize or improve node
+def score_router(state: MLProjectState):
+    if state["execution_status"] != "success":
+        if state["iteration"] >= MAX_ATTEMPTS:
+            return END
+        return "diagnose"
+    scores = [max(h["scores"].values()) for h in state["history"]]
+
+    if state.get("best_score", 0) >= state["target_score"]:
+        return END
+    if state.get("improve_attempts", 0) >= 3:
+        return "finalize"
+
+    if len(scores) >= 2 and scores[-1] - max(scores[:-1]) < 0.01:
+        return "finalize"
+    
+    return "improve"
+
+# Improve node is used when the score achieved by the model isn't upto the target score
+def improve_node(state: MLProjectState):
+    score = state.get("best_score", 0)
+    target = state["target_score"]
+    history = state.get("history", [])[-3:]
+    recent = [{"models": h["models"], "scores": h["scores"]}
+          for h in state.get("history", [])[-3:] if "scores" in h]
+    feedback = f"""The current plan's best score is {score}, target is {target}.
+                Results so far: {recent}
+                Keep the best-performing model. Try ONE change from: hyperparameter tuning,
+                class_weight for imbalance, feature selection, or scaling. Do not change which
+                columns are treated as missing or dropped unless the data shows it is needed."""
+    return {
+        "feedback": feedback,
+        "last_improve_feedback": feedback,
+        "retry_feedback": "",         
+        "improve_attempts": state.get("improve_attempts", 0) + 1,
+    }
+
+def diagnose_node(state: MLProjectState):
+    logs = (state.get("evaluation_result", "") + "\n" + state.get("execution_logs", ""))[-2000:]
+
+    messages = [
+        SystemMessage(content=(
+            "A generated ML script failed. Decide who must fix it.\n"
+            "- Choose 'analyst' if the PLAN is wrong: a wrong target column, wrong task type, "
+            "a column that doesn't exist, or an unsuitable preprocessing choice.\n"
+            "- Choose 'coder' if the plan is fine but the SCRIPT is wrong: import errors, "
+            "deprecated or wrong function arguments, syntax errors, dtype handling.\n"
+            "If unsure, choose 'coder'."
+        )),
+        HumanMessage(content=(
+            f"Plan written by the analyst:\n{state['plan_text']}\n\n"
+            f"Script written by the coder:\n{state['generated_code']}\n\n"
+            f"Error output:\n{logs}"
+        )),
+    ]
+
+    decision = None
+    for _ in range(2):                
+        try:
+            decision = routing_llm.invoke(messages)
+            break
+        except Exception as e:
+            print("diagnose call failed:", e)
+
+    if decision is None:   
+        who, why = "coder", "Diagnosis call failed; defaulting to coder."
+    else:
+        who, why = decision.responsible_node, decision.reason
+
+    return {
+        "retry_decision": who,
+        "retry_feedback": f"Previous attempt failed.\nDiagnosis: {why}\nError output:\n{logs}",
+        "llm_calls": state.get("llm_calls", 0) + 1,
+        "iteration": state.get("iteration", 0) + 1,
+        "feedback": "", 
+        "messages": [AIMessage(content=f"Diagnosis: {who} - {why}")],
+    }
+def route_after_validate(state):
+    if state.get("fatal_error"):
+        return END
+    if state["problems"] and state["plan_attempts"] < 3:
+        return "analyst"
+    if state["problems"]:
+        return END  
+    return "coder"
+
+def route_after_exec(state: MLProjectState):
+    if state["execution_status"] == "success":
+        return "score"
+    if state["iteration"] >= MAX_ATTEMPTS:
+        return END
+    
+    return "diagnose"
+
+def route_after_diagnose(state: MLProjectState):
+    return state["retry_decision"]
+
+def route_after_score(state:MLProjectState):
+    if state["best_score"] >= state["target_score"]:
+        return END
+    if state.get("improve_attempts",0) >=2:
+        return END
+    return "improve"
+
+
+def finalize_node(state:MLProjectState):
+    pass
+    result = subprocess.run([sys.executable, "best_model.py"],
+                            capture_output=True, text = True, timeout=120)
+    with open("final_output.txt", "w", encoding='utf-8') as f:
+        f.write("Final output from the best model:\n" + result.stdout + "\n" + result.stderr)
+    return {}
+
+def outlier_check_node(state:MLProjectState):
+    df = pd.read_csv(state['dataset_name'])
+    target = state['plan'].target_column  
+
+    if not pd.api.types.is_numeric_dtype(df[target]):
+        return {}
+    if state['plan'].task_type != "regression":
+        return {}
+    q1 = df[target].quantile(0.25)    
+    q3 = df[target].quantile(0.75)    
+    iqr = q3 - q1
+    multipliers = {
+        "1":1.5, "2":3, "3": 5, "4": 10, "5":20
+    }
+    options = []
+    for key, multiplier in multipliers.items():
+        upper_bound = q3 + (multiplier * iqr)
+        mask = df[target] > upper_bound
+        n_outliers = int(mask.sum())
+        options.append(
+            f"[{key}] {multiplier} IQR - {n_outliers} count"
+        )
+    options.append("[6] Keep all the rows")
+    if n_outliers == 0:
+        return {}
+    answer = interrupt({
+        "message":(
+            f"Outliers analysis for '{target}':\n"
+            + "\n".join(options)
+        ),
+        "question": "Select the outlier strategy:"
+    })
+    answer = answer.strip()
+    if answer not in multipliers:
+        return{
+            "outlier_checked": True,
+            "outlier_report": "All outliers retained"
+        }
+    multiplier = multipliers[answer]
+    upper_bound = q3 + multiplier * iqr
+    mask = df[target] > upper_bound
+    n_outliers = int(mask.sum())
+    
+    cleaned_df = df[~mask]
+    path = Path(state['dataset_name'])
+    cleaned_path = path.with_name(f"Cleaned_{path.name}")
+
+    cleaned_df.to_csv(cleaned_path, index=False)
+
+    return {
+            "dataset_name": str(cleaned_path),
+            "outlier_checked": True,
+
+            "outlier_report": (
+            f"Removed {n_outliers} outliers "
+            f"using {multiplier} IQR"
+        )
+        }
+
+
+workflow = StateGraph(MLProjectState)
+
+# nodes
+workflow.add_node("analyst", analyst_node)
+workflow.add_node("coder", coding_node)
+workflow.add_node("improve", improve_node)
+workflow.add_node("validator", validator_node)
+workflow.add_node("requirements", requirements)
+workflow.add_node("install_dependencies", install_dependencies)
+workflow.add_node("write_code", save_gen_code)
+workflow.add_node("execute_code", executor_node)
+workflow.add_node("diagnose", diagnose_node)
+workflow.add_node("finalize", finalize_node)
+workflow.add_node("outlier_check", outlier_check_node)
+
+# flow
+workflow.add_edge(START, "analyst")
+workflow.add_edge("analyst", "validator")
+workflow.add_conditional_edges(
+    "validator",
+    route_after_validate,
+    {"analyst": "analyst", "coder": "outlier_check", END: END}
+)
+workflow.add_edge("outlier_check", "coder")
+workflow.add_edge("coder", "requirements")
+workflow.add_edge("coder", "write_code")
+workflow.add_edge("requirements", "install_dependencies")
+
+workflow.add_edge(
+    ["install_dependencies", "write_code"],
+    "execute_code"
+)
+workflow.add_conditional_edges(
+    "execute_code",
+    score_router,
+    {
+        "diagnose": "diagnose",
+        "improve": "improve",
+        "finalize":"finalize",
+        END: END
+    }
+)
+workflow.add_conditional_edges(
+    "diagnose",
+    route_after_diagnose,
+    {"analyst": "analyst", "coder": "coder"}
+)
+workflow.add_edge("improve", "analyst")
+workflow.add_edge("finalize", END)
+
+
+agent = workflow.compile(checkpointer=InMemorySaver())
+config = {"configurable": {"thread_id": "ml-run-1"}}
+
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="This is a multi agent system that can build you any Machine Learning Project")
+
+    parser.add_argument("--user_query", type=str, help="Tell the agent what do you wanna build")
+    parser.add_argument("--dataset_name", type=str, help="Tell your agent the path of the dataset")
+    parser.add_argument("--target_score", type=float, default = 0.8, help="stop when the CV score reaches this ")
+    parser.add_argument("--out", type = str, default="output")
+    args = parser.parse_args()
+    if not Path(args.dataset_name).is_file():
+        parser.error(f"dataset not found: {args.dataset_name}")
+    initial_state = {
+    "user_query": args.user_query,
+    "dataset_name": args.dataset_name,
+    "dataset_details": "",
+    "plan_text": "",
+    "dependencies": "",
+    "llm_calls": 0,
+    "messages": [],
+    "generated_code": "",
+    "iteration": 0,
+    "history": [],         
+    "target_score": args.target_score,
+    "best_score": 0.0,
+    "improve_attempts": 0,
+    "plan_attempts": 0,
+    "fatal_error":"",
+    "feedback": "",
+    "retry_feedback": "",
+    "problems": [],
+    "last_improve_feedback": ""
+}
+    result = agent.invoke(initial_state, config=config)
+    while result.get("__interrupt__"):
+        payload = result["__interrupt__"][0].value
+        print(payload['message'])
+        approval = input(payload['question'] + ": ").strip()
+        while approval not in ("1", "2", "3", "4", "5", "6"):
+            approval = input("Enter a valid option (1-6): ").strip()
+        
+        result = agent.invoke(
+            Command(resume=approval),
+            config=config
+        )
+    with open("runs.jsonl", "a") as f:
+        f.write(json.dumps({"dataset": initial_state["dataset_name"],
+                            "fatal_error": result.get("fatal_error"),
+                           "history": result["history"]}, default=str) + "\n")
+    lines = []
+    plan = result['plan']
+    for i, h in enumerate(result['history'], start=1):
+        best = max(h['scores'], key=h['scores'].get)
+        lines.append(f"Round {i}: best {best} = {h['scores'][best]:.3f} ({len(h['scores'])} models)")
+
+    all_scores = [(score, model) for h in result["history"] for model, score in h["scores"].items()]
+    if all_scores:
+        top_score, best_model = max(all_scores)
+    else:
+        best_model = "no successful run"
+    round_text = "\n".join(lines)
+    report = plan = result.get("plan")
+    plan_line = (f"{plan.target_column} / {plan.task_type} / {plan.metric}"
+             if hasattr(plan, "target_column") else "no plan produced")
+    error = result.get("fatal_error") or "none"
+    succeeded = bool(result["history"])
+
+    report_lines = [
+    "# Run report",
+    "",
+    f"- Goal: {args.user_query}",
+    f"- Dataset: {args.dataset_name}",
+    f"- Fatal error: {error}",
+    f"- Plan (target / task / metric): {plan_line}",
+    f"- Rounds: {len(result['history'])}",
+    f"- Best CV score: {result['best_score']:.3f}" if succeeded else "- Best CV score: no successful run",
+    f"- Best model: {best_model}",
+    f"- Outliers: {result.get('outlier_report') or 'n/a'}",
+    "",
+    "## Score per round",
+    round_text,
+]
+    report = "\n".join(report_lines)
+    print(result)
+    source = Path.cwd()
+    output_path = Path(args.out)
+    output_path.mkdir(parents=True, exist_ok=True)
+    (output_path / "report.md").write_text(report)
+    with open(output_path / "plan.txt", "w", encoding="utf-8") as f:
+        f.write(
+            f"Target: {plan.target_column}\n"
+            f"Task: {plan.task_type}\n"
+            f"Models: {','.join(plan.models_to_try)}\n"
+            f"Metric: {plan.metric}\n"
+            f"Reasoning: {plan.reasoning}\n"
+        )
+
+    selected_files = ["best_model.py", "final_output.txt", "plan.txt"]
+    if not Path("best_model.py").is_file():
+        selected_files +=["model.py", "output.txt"]
+    for file in selected_files:
+        path = source / file
+        if path.is_file():
+            shutil.move(str(path), str(output_path / path.name))
+
+    for path in source.glob("*.png"):
+        if path.is_file():
+            shutil.move(str(path), str(output_path / path.name))
