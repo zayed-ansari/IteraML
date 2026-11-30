@@ -29,27 +29,6 @@ def inspect_dataset(file_path) -> dict:
         "missing": df.isnull().sum().to_dict()
     }
 
-
-@tool 
-def save_file(filename: str, code_content: str) -> str:
-    """ Saves the generated Python code to a .py file on same directory
-        Args:
-            filename: Name of the file (e.g, 'code.py')
-            code_content: The actual Python code string to write into the file.
-    """
-    if not filename.endswith(".py"):
-        filename += '.py'
-
-    try:
-        with open(filename, "w", encoding='utf-8') as f:
-            f.write(code_content)
-        return(
-            f'Successfully saved code to {os.path.abspath(filename)}'
-        )
-    except Exception as e:
-        return f"Failed to save the file: {str(e)}"
-    
-
 import pandas as pd
 
 def inspect_target(df: pd.DataFrame, target: str) -> dict:
@@ -67,9 +46,6 @@ def inspect_target(df: pd.DataFrame, target: str) -> dict:
             ((y < q1 - 1.5 * iqr) | (y > q3 + 1.5 * iqr)).sum()
         ),
     }
-
-
-
 
 def evaluate_models(
     pipelines,

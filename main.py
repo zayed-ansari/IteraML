@@ -1,33 +1,39 @@
 import shutil 
 import pandas as pd
 import os 
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.types import Command
-from typing import TypedDict, Annotated 
+import math
 import operator
 import subprocess
 import sys
-from typing import Literal
-from langchain_ollama import ChatOllama
-import sklearn, pandas
 import json
 import argparse
+import sklearn, pandas
+
+from typing import Literal
+from uuid import uuid4
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+from typing import TypedDict, Annotated 
+from langchain_ollama import ChatOllama
+from langchain_core.tools import tool
 from langgraph.types import interrupt
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.postgres import PostgresSaver
 from pathlib import Path
 from langchain_core.messages import (
-    AnyMessage, # any kind of message is stored
-    HumanMessage, # the message sent by user
-    AIMessage, # the message given ai
-    SystemMessage # the prompts given
+    AnyMessage, 
+    HumanMessage,   
+    AIMessage, 
+    SystemMessage 
 )
 from langchain_groq import ChatGroq
-from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+
 
 from tools import inspect_dataset, inspect_target, evaluate_models
-from langchain_core.tools import tool
+
 load_dotenv()
 
 llm = ChatOllama(
@@ -105,6 +111,7 @@ class MLProjectState(TypedDict):
     fatal_error: str
     target_stats: dict
     outlier_report: str
+    execution_timeout: int
 
 class RetryDecision(BaseModel):
     responsible_node: Literal["analyst", "coder"]
@@ -185,14 +192,28 @@ def analyst_node(state: MLProjectState):
             For regression tasks, inspect the target distribution.
 
             Consider:
-            - Maximum versus 99th percentile
-            - Number of IQR outliers
+            - Maximum versus 99th percentile.
+            - Number of IQR outliers.
+            - Target skewness.
 
-            Use these statistics to decide whether target transformation
-            or outlier handling should be considered.
+            Use these statistics to identify potential data quality issues
+            and explain their impact on model performance.
+
+            Do not recommend target transformation solely because
+            the target distribution is skewed.
 
             Never remove outliers unless drop_outliers is enabled.
-            Always report MAE and R² on the original target scale.
+
+            If target transformation is explicitly justified, ensure
+            predictions are inverse-transformed before evaluation.
+
+            Compute all CV and test metrics on the original target scale.
+            Report R2, RMSE and MAE for regression.
+            Use R2 as the primary model selection metric.
+
+            For classification, use accuracy as the primary model
+            selection metric and report weighted F1 alongside it.
+       
             Installed versions: scikit-learn {sklearn.__version__}, pandas {pandas.__version__} and apply the version number only for these two don't use it for other libraries. Use only APIs that exist in these versions.")"""
         )),
         HumanMessage(content=prompt),
@@ -337,7 +358,14 @@ def coding_node(state: MLProjectState):
                 - If the task is regression: report r2, rmse and mae. Compute rmse with sklearn.metrics.root_mean_squared_error. If the installed scikit-learn version does not provide this function, use a NumPy-based compatibility fallback to calculate RMSE. Never use accuracy or a confusion matrix.
                 - Save only ONE main score per model to results.json, as a number where higher is better: accuracy for classification, r2 for regression.
                 - Save results.json as {"ModelName": score}, one entry per model. Never use a metric name as a key.
-                - For OneHotEncoder(handle_unknown="ignore"), avoid deprecated or removed arguments. Detect whether the installed version supports sparse_output or sparse and use the compatible argument.
+                - When using OneHotEncoder:
+                        1. Always use sparse_output=False.
+                        2. Never use the deprecated sparse argument.
+                        3. Use handle_unknown="ignore".
+                        4. Use min_frequency to group rare categories.
+                        5. Consider min_frequency=20 as a starting point,
+                           but adjust it according to the dataset size and
+                           categorical feature distribution.
                 - Every score must be measured the same way: 5-fold cross-validated main score on the training data. Use accuracy for classification and r2 for regression. Report the held-out test score of the final best model separately in the printed output.
                 - THIS IS MANDATORY! Use random_state=42 for the split and if 'random_state' is in the models parameter then used it there too. Use cross-validation to compute the score for each model.
                 - For classification, use StratifiedKFold with shuffle=True and random_state=42. For regression, use KFold with shuffle=True and random_state=42.
@@ -369,8 +397,20 @@ def coding_node(state: MLProjectState):
                 8. Use exactly the plan's target_column as y. For classification, only pass stratify=y to train_test_split if every class has at least 2 samples and the resulting split can accommodate every class; otherwise omit stratify.
                 9. Handle datetime and boolean columns explicitly. Do not silently pass unsupported column types into StandardScaler or OneHotEncoder.
                 10. Ensure that preprocessing is fitted only on training data through the pipeline, preventing data leakage.
-                11. never mix transformed and original units in metrics
-                12. The speed rules: n_jobs=-1, min_frequency for one-hot (a starting value of 20), and a fraction of features per split for forest regressors.
+                11. All regression metrics, including cross-validation and held-out test metrics, must use the original target scale.
+                12. If target transformation is justified by the plan, prefer TransformedTargetRegressor to ensure predictions are automatically inverse-transformed.
+                13. Never compare tranformed predictions against untransformed target values.
+                
+                **PERFORMANCE RULES:**
+                - Use n_jobs=-1 only for APIs that support it.
+                - Avoid nested parallelism between cross-validation,
+                  hyperparameter search and model training.
+                - Use min_frequency to group rare categorical values.
+                  Adjust the threshold according to dataset size.
+                - For forest regressors, consider max_features=0.7
+                  as a starting configuration.
+                - Pass random_state=42 only to estimators that support it.
+                - Avoid unnecessarily large hyperparameter search spaces.
 
                 **PIPELINE STRUCTURE AND SAMPLING RULES (VERY IMPORTANT):**
 
@@ -441,8 +481,9 @@ def coding_node(state: MLProjectState):
               
                 **EXTERNAL EVALUATION MODULE:**
 
-                - A local evaluation.py module already exists.
-                - Import evaluate_models from evaluation.
+                - A local tools.py module already exists.
+                - Import evaluate_models using:
+                    from tools import evaluate_models
                 - Function signature:
                 evaluate_models(pipelines, X_train, y_train,
                                 X_test, y_test, task_type)
@@ -453,6 +494,7 @@ def coding_node(state: MLProjectState):
                 - Do not add evaluation to requirements.txt.
                 - Keep results.json restricted to mean CV scores.
                 - Never use test metrics for model selection or improvement.
+
                 **LIBRARY COMPATIBILITY:**
 
                 1. Generate code compatible with the installed versions of pandas, scikit-learn, imbalanced-learn and other libraries.
@@ -462,7 +504,14 @@ def coding_node(state: MLProjectState):
                 5. For RMSE, use sklearn.metrics.root_mean_squared_error when available and a NumPy-based compatibility fallback otherwise.
                 6. Do not assume that the latest library versions are installed.
                 7. Ensure imbalanced-learn and scikit-learn are installed in compatible versions if the plan requires imbalanced-learn. Do not silently change the environment or fabricate compatibility.
-
+                8. Import only from:
+                    - Python standard library
+                    - pandas
+                    - numpy
+                    - scikit-learn
+                    - Additional dependencies explicitly listed in the 'ML Plan'.
+                    - The existing local evaluation.py module
+                    Never introduce an external dependency that is not listed in the plan.
                 Return the complete corrected Python script, with no markdown fences or explanations."""
 
         )),
@@ -504,15 +553,15 @@ def executor_node(state: MLProjectState):
 
     if os.path.exists("results.json"): 
         os.remove("results.json")
-
+    timeout = state.get("execution_timeout", 300)
     try:
         result = subprocess.run([sys.executable, "model.py"],
-                                capture_output=True, text=True, timeout=120)
+                                capture_output=True, text=True, timeout=timeout)
         status = "success" if result.returncode == 0 else "failed"
         logs, errors, returncode = result.stdout, result.stderr, result.returncode
     except subprocess.TimeoutExpired:
         status = "failed"
-        logs = "Script timed out after 120 seconds"
+        logs = f"Script timed out after {timeout} seconds"
 
     with open("output.txt", "w", encoding="utf-8") as f:
         f.write("MODEL OUTPUT:\n" + logs + "\n\nWARNINGS / ERRORS:\n" + errors)
@@ -528,15 +577,23 @@ def executor_node(state: MLProjectState):
         try:
             with open("results.json") as f:
                 scores = json.load(f)
+            if not isinstance(scores, dict) or not scores:
+                raise ValueError("results.json must contain model scores")
+
+            for model, score in scores.items():
+                if (
+                    isinstance(score, bool)
+                    or not isinstance(score, (int, float))
+                    or not math.isfinite(score)
+                ):
+                    raise ValueError(f"Invalid score for {model}: {score}")
             new_score = max(scores.values())
-            prev_best = state.get("best_score", 0)
+            prev_best = state.get("best_score", float("-inf"))
             if new_score > prev_best:
                         shutil.copy("model.py", "best_model.py")   
                         
-            update["best_score"] = max(prev_best, new_score)
-            update["best_score"] = max(state.get("best_score", 0), new_score)
+            update["best_score"] = max(state.get("best_score", float("-inf")), new_score)
             update["history"] = [{"models": list(scores.keys()), "scores": scores,
-                                 "feedback_used": state.get("feedabck"), 
                                  "feedback_used": state.get("last_improve_feedback", ""),}]
         except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
             update["execution_status"] = "failed"
@@ -555,28 +612,65 @@ def score_router(state: MLProjectState):
         return "diagnose"
     scores = [max(h["scores"].values()) for h in state["history"]]
 
-    if state.get("best_score", 0) >= state["target_score"]:
+    if state.get("best_score", float("-inf")) >= state["target_score"]:
         return END
     if state.get("improve_attempts", 0) >= 3:
         return "finalize"
 
-    if len(scores) >= 2 and scores[-1] - max(scores[:-1]) < 0.01:
+    patientce = 2
+    min_delta = 0.01
+
+    no_improvement = 0
+    best = scores[0]
+    for score in scores[1:]:
+        if score - best >= min_delta:
+            no_improvement = 0
+        else:
+            no_improvement +=1
+        best = max(best, score)
+    if no_improvement >= patientce:
         return "finalize"
+    # if len(scores) >= 2 and scores[-1] - max(scores[:-1]) < 0.01:
+    #     return "finalize"
     
     return "improve"
-
 # Improve node is used when the score achieved by the model isn't upto the target score
 def improve_node(state: MLProjectState):
-    score = state.get("best_score", 0)
+    score = state.get("best_score", float("-inf"))
     target = state["target_score"]
-    history = state.get("history", [])[-3:]
-    recent = [{"models": h["models"], "scores": h["scores"]}
-          for h in state.get("history", [])[-3:] if "scores" in h]
-    feedback = f"""The current plan's best score is {score}, target is {target}.
-                Results so far: {recent}
-                Keep the best-performing model. Try ONE change from: hyperparameter tuning,
-                class_weight for imbalance, feature selection, or scaling. Do not change which
-                columns are treated as missing or dropped unless the data shows it is needed."""
+
+    task_type = state['plan'].task_type
+    metric = "R2" if task_type =="regression" else "accuracy"
+
+    recent = [{
+                "models": h["models"], 
+                "scores": h["scores"]
+               }
+                for h in state.get("history", [])[-3:]
+                if "scores" in h]
+   
+    feedback = f"""
+    
+    Primary metric: {metric}
+    Current best mean CV score: {score}
+    Target mean CV mean: {target}
+    
+    Results so far: {recent}
+
+    Keep the best-performing model.
+
+    Try ONE improvement:
+    - Hyperparameter tuning
+    - Feature selection
+    - Scaling where applicable
+    - Class weighting if classification is imbalanced
+
+    Do not change the target column, task type, primary metric, data split or CV strategy.
+
+    DO not change which columns are treated as missing or dropped unless the data justifies it.
+
+    Never use held-out test metrics for improvement
+    """
     return {
         "feedback": feedback,
         "last_improve_feedback": feedback,
@@ -633,23 +727,23 @@ def route_after_validate(state):
         return END  
     return "coder"
 
-def route_after_exec(state: MLProjectState):
-    if state["execution_status"] == "success":
-        return "score"
-    if state["iteration"] >= MAX_ATTEMPTS:
-        return END
+# def route_after_exec(state: MLProjectState):
+#     if state["execution_status"] == "success":
+#         return "score"
+#     if state["iteration"] >= MAX_ATTEMPTS:
+#         return END
     
     return "diagnose"
 
 def route_after_diagnose(state: MLProjectState):
     return state["retry_decision"]
 
-def route_after_score(state:MLProjectState):
-    if state["best_score"] >= state["target_score"]:
-        return END
-    if state.get("improve_attempts",0) >=2:
-        return END
-    return "improve"
+# def route_after_score(state:MLProjectState):
+#     if state["best_score"] >= state["target_score"]:
+#         return END
+#     if state.get("improve_attempts",0) >=2:
+#         return END
+#     return "improve"
 
 
 def finalize_node(state:MLProjectState):
@@ -772,7 +866,7 @@ workflow.add_edge("finalize", END)
 
 
 agent = workflow.compile(checkpointer=InMemorySaver())
-config = {"configurable": {"thread_id": "ml-run-1"}}
+config = {"configurable": {"thread_id": str(uuid4)}}
 
 
 
@@ -783,12 +877,14 @@ if __name__ == "__main__":
     parser.add_argument("--dataset_name", type=str, help="Tell your agent the path of the dataset")
     parser.add_argument("--target_score", type=float, default = 0.8, help="stop when the CV score reaches this ")
     parser.add_argument("--out", type = str, default="output")
+    parser.add_argument("--timeout", type= int, default=300, help="Maximum model execution time in seconds!")
     args = parser.parse_args()
     if not Path(args.dataset_name).is_file():
         parser.error(f"dataset not found: {args.dataset_name}")
     initial_state = {
     "user_query": args.user_query,
     "dataset_name": args.dataset_name,
+    "execution_timeout": args.timeout,
     "dataset_details": "",
     "plan_text": "",
     "dependencies": "",
@@ -798,14 +894,17 @@ if __name__ == "__main__":
     "iteration": 0,
     "history": [],         
     "target_score": args.target_score,
-    "best_score": 0.0,
+    "best_score": float("-inf"),
     "improve_attempts": 0,
     "plan_attempts": 0,
     "fatal_error":"",
     "feedback": "",
     "retry_feedback": "",
     "problems": [],
-    "last_improve_feedback": ""
+    "last_improve_feedback": "",
+    "execution_status": "",
+    "execution_logs": "",
+    "evaluation_result": ""
 }
     result = agent.invoke(initial_state, config=config)
     while result.get("__interrupt__"):
