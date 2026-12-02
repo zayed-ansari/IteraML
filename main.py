@@ -1,3 +1,4 @@
+import time
 import shutil 
 import pandas as pd
 import os 
@@ -112,7 +113,15 @@ class MLProjectState(TypedDict):
     target_stats: dict
     outlier_report: str
     execution_timeout: int
-
+    outlier_checked: bool
+    dependency_status: str
+    dependency_logs: str
+    finalization_status: str
+    best_plan : Plan
+    best_model_name: str
+    started_at: float
+    max_runtime: int
+    best_test_result: str
 class RetryDecision(BaseModel):
     responsible_node: Literal["analyst", "coder"]
     reason: str
@@ -297,40 +306,70 @@ def requirements(state:MLProjectState):
     lib_needed = state['dependencies']
     with open("requirements.txt", "w") as f:
         for item in lib_needed:
+            item = (
+                item.strip()
+                .replace("\u2013", "-")
+                .replace("\u2014", "-")
+                .replace("\u2011", "-")
+                .replace("\u2010", "-")
+                .replace("\u2212", "-")
+            )
+
             f.write(item + "\n")
     return{
         "requirements_needed": "requirements.txt"
     }
 
 def install_dependencies(state: MLProjectState):
-    
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-r",
-            "requirements.txt"
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=300
-    )
-    if result.returncode != 0:
-        print("Dependency installation Failed!")
-        print("\nSTDOUT:\n", result.stdout)
-        print("\nSTDERR:\n", result.stderr)
-        return {
-            "execution_status": "error",
-            "retry_feedback": result.stderr
-        }
-    return {
-            "messages": [AIMessage(content="Dependencies installed successfully")],
-            "dependency_logs": result.stdout
+    remaining = get_remaining_time(state)
 
-    }
+    if remaining <= 0:
+        return {
+            "dependency_status": "failed",
+            "dependency_logs": "Overall workflow time budget exhausted"
+        }
+    timeout=min(300,remaining)
+
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "-r",
+                "requirements.txt"
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout
+        )
+        if result.returncode != 0:
+            return {
+                "dependency_status": "failed",
+                "dependency_logs": result.stderr
+            }
+        
+        return {
+                "dependency_status": "success",
+                "dependency_logs": result.stdout,
+                "messages": [AIMessage(content="Dependencies installed successfully")
+                             ]
+                        }
+    except subprocess.TimeoutExpired:
+        return{
+            "dependency_status": "failed",
+            "dependency_logs": (
+            "Dependency installation timed out after 300 seconds. "
+            "Check the internet connection and package availability "
+            "before increasing the timeout."
+        )
+        }
+    except OSError as e:
+        return {
+            "dependency_status": "failed",
+            "dependency_logs": str(e)
+        }
 
 # Coding Node -> The node which does all the coding work, from importing libraries till writing the evalution metrics
 def coding_node(state: MLProjectState):
@@ -372,7 +411,10 @@ def coding_node(state: MLProjectState):
                 - Ensure the number of CV folds is valid for the training data. For classification, the number of folds must not exceed the number of samples in the smallest class. For regression, ensure each validation fold has enough samples for the R2 calculation. Use fewer folds only when 5-fold CV is not statistically possible, and clearly report the reason. Never allow an invalid CV configuration to silently fail.
                 - Ensure all CV scores are computed using only the training partition, not the held-out test data.
                 - The results.json main score must be the mean cross-validation score, not the held-out test score. Print held-out test metrics separately.
-
+                - Importing evaluate_models is not sufficient.
+                - You MUST call evaluate_models() after model training.
+                - Pass all successful candidate pipelines to this function.
+                - Never replace this function with manually written test evaluation.
                 Put only raw Python in the code field and don't add any text like ```python. Just pure Python code.
 
                 Before generating code, verify that every column reference belongs to the DataFrame being accessed. Remember that after separating features and target, the target column is no longer part of X. Use the original DataFrame or the separate target variable when performing target-based calculations.
@@ -456,6 +498,7 @@ def coding_node(state: MLProjectState):
                 7. Do not silently discard models when they fail. Report the model name and the underlying reason for failure.
                 8. never mix transformed and original units in metrics
                 9. The speed rules: n_jobs=-1, min_frequency for one-hot (a starting value of 20), and a fraction of features per split for forest regressors.
+                
                 **VALIDATION BEFORE RETURNING THE CODE:**
 
                 Before generating the final script, verify:
@@ -466,6 +509,7 @@ def coding_node(state: MLProjectState):
                 - The target column exists in the original DataFrame.
                 - The target is separated from X correctly.
                 - Pipeline steps are valid.
+                - Verify that evaluate_models() is both imported and called.
                 - No nested Pipeline is used as a direct intermediate step inside imblearn.Pipeline.
                 - ColumnTransformer correctly handles numerical, categorical and other supported feature types.
                 - The sampler is placed after preprocessing and before the estimator.
@@ -494,7 +538,15 @@ def coding_node(state: MLProjectState):
                 - Do not add evaluation to requirements.txt.
                 - Keep results.json restricted to mean CV scores.
                 - Never use test metrics for model selection or improvement.
-
+                - Calling evaluate_models() is MANDATORY, not optional.
+                - Importing the function without calling it is invalid.
+                - Call evaluate_models() exactly once after completing
+                cross-validation and model selection.
+                - Pass all successfully evaluated candidate pipelines.
+                - Do not manually implement held-out test evaluation.
+                - Do not duplicate the metrics printed by evaluate_models().
+                - Never use the returned test metrics for model selection
+                or improvement decisions.
                 **LIBRARY COMPATIBILITY:**
 
                 1. Generate code compatible with the installed versions of pandas, scikit-learn, imbalanced-learn and other libraries.
@@ -523,7 +575,7 @@ def coding_node(state: MLProjectState):
         "generated_code": response.content,
         "messages": [response],
         "llm_calls": state.get("llm_calls",0) + 1,
-        "iteration": state.get("retry_count",0) +1,
+        # "iteration": state.get("retry_count",0) +1,
     }
 # Saving the code in a file
 def save_gen_code(state: MLProjectState):
@@ -534,9 +586,6 @@ def save_gen_code(state: MLProjectState):
         code = raw_output.split('code:="', 1)[1].rsplit('"', 1)[0]
     else:
         code = raw_output
-    if state.get("iteration", 0) == 0:
-        code = "import some_library_that_does_not_exist\n" + code   # TEMP TEST
-
     with open("model.py", 'w', encoding="utf-8") as f:
         f.write(code.strip())
 
@@ -545,15 +594,36 @@ def save_gen_code(state: MLProjectState):
         "messages": [AIMessage(content="Saved code to model.py")]
     }
 
+def get_remaining_time(state: MLProjectState) -> float:
+    elapsed = time.monotonic() - state["started_at"]
+    return max(0, state["max_runtime"] - elapsed)
+
 # Executor Node -> The node which executes the saved model file using subprocess and sys modules
 def executor_node(state: MLProjectState):
+    if state.get("dependency_status") == "failed":
+        return {
+        "execution_status": "failed",
+        "execution_logs": "",
+        "evaluation_result": (
+            "Dependency installation failed:\n"
+            + state.get("dependency_logs", "")
+        )
+    }
     errors = ""
     logs = ""
     returncode = 1
+    for file in ("results.json", "test_results.json"):
+        if os.path.exists(file): 
+            os.remove(file)
+    remaining = get_remaining_time(state)
 
-    if os.path.exists("results.json"): 
-        os.remove("results.json")
-    timeout = state.get("execution_timeout", 300)
+    if remaining <=0:
+        return{
+            "execution_status": "failed",
+            "execution_logs": "",
+            "evaluation_result": "Overall workflow time budget exhausted"
+        }
+    timeout = min(state.get("execution_timeout", 300),remaining)
     try:
         result = subprocess.run([sys.executable, "model.py"],
                                 capture_output=True, text=True, timeout=timeout)
@@ -587,14 +657,33 @@ def executor_node(state: MLProjectState):
                     or not math.isfinite(score)
                 ):
                     raise ValueError(f"Invalid score for {model}: {score}")
-            new_score = max(scores.values())
+            try:
+                with open("test_results.json", encoding="utf-8") as f:
+                    test_results = json.load(f)
+
+                if not isinstance(test_results, dict):
+                    test_results = {}
+
+            except (FileNotFoundError, json.JSONDecodeError):
+                test_results = {}
+            best_model_name = max(scores, key=scores.get)
+            new_score = scores[best_model_name]
             prev_best = state.get("best_score", float("-inf"))
             if new_score > prev_best:
-                        shutil.copy("model.py", "best_model.py")   
-                        
-            update["best_score"] = max(state.get("best_score", float("-inf")), new_score)
-            update["history"] = [{"models": list(scores.keys()), "scores": scores,
-                                 "feedback_used": state.get("last_improve_feedback", ""),}]
+                shutil.copy("model.py", "best_model.py")   
+
+                update['best_plan'] = state['plan']
+                update['best_model_name'] = best_model_name        
+                update["best_test_results"] = test_results.get(
+        best_model_name, {}
+    )    
+            update["best_score"] = max(prev_best, new_score)
+            update["history"] = [{
+                                "models": list(scores.keys()),
+                                "scores": scores,
+                                "feedback_used": state.get("last_improve_feedback", "")
+                            }]
+  
         except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
             update["execution_status"] = "failed"
             update["evaluation_result"] = (
@@ -606,8 +695,15 @@ def executor_node(state: MLProjectState):
 
 # Scoring -> based on the scores this will route back to either diagnose, finalize or improve node
 def score_router(state: MLProjectState):
+    elapsed = time.monotonic() - state['started_at']
+    if get_remaining_time(state) <= 0:
+        print("Maximum workflow runtime reached.")
+        return END
+    
     if state["execution_status"] != "success":
         if state["iteration"] >= MAX_ATTEMPTS:
+            if state.get("history"):
+                return "finalize"
             return END
         return "diagnose"
     scores = [max(h["scores"].values()) for h in state["history"]]
@@ -630,10 +726,9 @@ def score_router(state: MLProjectState):
         best = max(best, score)
     if no_improvement >= patientce:
         return "finalize"
-    # if len(scores) >= 2 and scores[-1] - max(scores[:-1]) < 0.01:
-    #     return "finalize"
-    
+
     return "improve"
+
 # Improve node is used when the score achieved by the model isn't upto the target score
 def improve_node(state: MLProjectState):
     score = state.get("best_score", float("-inf"))
@@ -684,6 +779,7 @@ def diagnose_node(state: MLProjectState):
     messages = [
         SystemMessage(content=(
             "A generated ML script failed. Decide who must fix it.\n"
+            "- Choose 'analyst' if dependency installation failed because the plan contains invalid, unavailable or incompatible package requirements"
             "- Choose 'analyst' if the PLAN is wrong: a wrong target column, wrong task type, "
             "a column that doesn't exist, or an unsuitable preprocessing choice.\n"
             "- Choose 'coder' if the plan is fine but the SCRIPT is wrong: import errors, "
@@ -727,41 +823,70 @@ def route_after_validate(state):
         return END  
     return "coder"
 
-# def route_after_exec(state: MLProjectState):
-#     if state["execution_status"] == "success":
-#         return "score"
-#     if state["iteration"] >= MAX_ATTEMPTS:
-#         return END
-    
-    return "diagnose"
 
 def route_after_diagnose(state: MLProjectState):
     return state["retry_decision"]
 
-# def route_after_score(state:MLProjectState):
-#     if state["best_score"] >= state["target_score"]:
-#         return END
-#     if state.get("improve_attempts",0) >=2:
-#         return END
-#     return "improve"
-
-
 def finalize_node(state:MLProjectState):
-    pass
-    result = subprocess.run([sys.executable, "best_model.py"],
-                            capture_output=True, text = True, timeout=120)
-    with open("final_output.txt", "w", encoding='utf-8') as f:
-        f.write("Final output from the best model:\n" + result.stdout + "\n" + result.stderr)
-    return {}
+    remaining = get_remaining_time(state)
+    if remaining <=0:
+        return{
+            "finalization_status": "failed",
+            "evaluation_result": "Overall workflow time budget exhausted"
+        }
+    timeout = min(
+    state.get("execution_timeout", 300),
+    remaining
+)
+    if not Path("best_model.py").is_file():
+        return{
+            "finalization_status": "failed",
+            "evaluation_result": "No best_model.py found"
+        }
+    try:
+        result = subprocess.run([sys.executable, "best_model.py"],
+                                capture_output=True,
+                                text = True, 
+                                timeout=timeout)
+        status = 'succes' if result.returncode == 0 else "failed"
+        with open("final_output.txt", "w", encoding='utf-8') as f:
+            f.write(
+                "Final output from the best model:\n" + result.stdout + "\n" + result.stderr)
+        return {
+            "finalization_status": status
+        }
+    except subprocess.TimeoutExpired:
+        return{
+            "finalization_status": "failed",
+            "evaluation_result": (
+                f"Finalization timed out after {timeout} seconds. "
+                f"Consider --timeout {timeout * 2} if training"
+                "requires more time!"
+            )
+        }
+    except OSError as e:
+        return {
+            "finalization_status": "failed",
+            "evaluation_result": str(e)
+        }
 
 def outlier_check_node(state:MLProjectState):
+    if state.get("outlier_checked", False):
+        return {}
     df = pd.read_csv(state['dataset_name'])
     target = state['plan'].target_column  
 
-    if not pd.api.types.is_numeric_dtype(df[target]):
-        return {}
     if state['plan'].task_type != "regression":
-        return {}
+        return {
+            "outlier_checked": True,
+            "outlier_report": "Skipped: classification task"
+        }
+    
+    if not pd.api.types.is_numeric_dtype(df[target]):
+        return {
+            "outlier_checked": True,
+            "outlier_report": "Skipped: Non-numeric target!"
+        }
     q1 = df[target].quantile(0.25)    
     q3 = df[target].quantile(0.75)    
     iqr = q3 - q1
@@ -769,22 +894,30 @@ def outlier_check_node(state:MLProjectState):
         "1":1.5, "2":3, "3": 5, "4": 10, "5":20
     }
     options = []
+    has_outlier = False
     for key, multiplier in multipliers.items():
         upper_bound = q3 + (multiplier * iqr)
         mask = df[target] > upper_bound
         n_outliers = int(mask.sum())
+        if n_outliers:
+            has_outlier = True
         options.append(
-            f"[{key}] {multiplier} IQR - {n_outliers} count"
-        )
+                f"[{key}] {multiplier} IQR - {n_outliers} count"
+            )
     options.append("[6] Keep all the rows")
-    if n_outliers == 0:
-        return {}
+
+    if not has_outlier:
+        return {
+            "outlier_checked": True,
+            "outlier_report": (
+            f"No outliers removed using {multiplier} IQR"
+        )}
     answer = interrupt({
         "message":(
             f"Outliers analysis for '{target}':\n"
             + "\n".join(options)
         ),
-        "question": "Select the outlier strategy:"
+        "question": "Select the outlier strategy "
     })
     answer = answer.strip()
     if answer not in multipliers:
@@ -866,7 +999,7 @@ workflow.add_edge("finalize", END)
 
 
 agent = workflow.compile(checkpointer=InMemorySaver())
-config = {"configurable": {"thread_id": str(uuid4)}}
+config = {"configurable": {"thread_id": str(uuid4())}}
 
 
 
@@ -878,10 +1011,13 @@ if __name__ == "__main__":
     parser.add_argument("--target_score", type=float, default = 0.8, help="stop when the CV score reaches this ")
     parser.add_argument("--out", type = str, default="output")
     parser.add_argument("--timeout", type= int, default=300, help="Maximum model execution time in seconds!")
+    parser.add_argument("--max_runtime", type=int, default=1320, help ="Overall workflow budget in seconds")
     args = parser.parse_args()
     if not Path(args.dataset_name).is_file():
         parser.error(f"dataset not found: {args.dataset_name}")
     initial_state = {
+    "started_at": time.monotonic(),
+    "max_runtime": args.max_runtime,
     "user_query": args.user_query,
     "dataset_name": args.dataset_name,
     "execution_timeout": args.timeout,
@@ -904,7 +1040,14 @@ if __name__ == "__main__":
     "last_improve_feedback": "",
     "execution_status": "",
     "execution_logs": "",
-    "evaluation_result": ""
+    "evaluation_result": "",
+    "outlier_checked": False,
+    "outlier_report": "",
+    "dependency_status": "",
+    "dependency_logs": "",
+    "finalization_status": "not_required",
+    "best_model_name": "",
+    "best_test_results": {},
 }
     result = agent.invoke(initial_state, config=config)
     while result.get("__interrupt__"):
@@ -923,7 +1066,7 @@ if __name__ == "__main__":
                             "fatal_error": result.get("fatal_error"),
                            "history": result["history"]}, default=str) + "\n")
     lines = []
-    plan = result['plan']
+    plan = result.get("best_plan") or result.get("plan")
     for i, h in enumerate(result['history'], start=1):
         best = max(h['scores'], key=h['scores'].get)
         lines.append(f"Round {i}: best {best} = {h['scores'][best]:.3f} ({len(h['scores'])} models)")
@@ -934,25 +1077,72 @@ if __name__ == "__main__":
     else:
         best_model = "no successful run"
     round_text = "\n".join(lines)
-    report = plan = result.get("plan")
     plan_line = (f"{plan.target_column} / {plan.task_type} / {plan.metric}"
              if hasattr(plan, "target_column") else "no plan produced")
     error = result.get("fatal_error") or "none"
-    succeeded = bool(result["history"])
+    succeded = bool(result["history"])
+    if not succeded:
+        run_status = "Failed"
+    elif result.get("finalization_status") == "failed":
+        run_status = "Partial success - finalization failed"
+    elif result.get("fatal_error") or result.get("execution_status") == "failed":
+        run_status = "Partial success - previous model available"
+    elif result['best_score'] >= result['target_score']:
+        run_status = "Target Achieved"
 
+    else:
+        run_status = "Output below target"
+
+    test_metrics = result.get("best_test_results", {})
+
+    test_score = None
+    cv_test_gap = None
+    gap_warning = "Test score unavailable"
+
+    if succeded and plan is not None:
+        metric='r2' if plan.task_type=='regression' else "accuracy"
+
+        if isinstance(test_metrics, dict):
+            test_score = test_metrics.get(metric)
+
+        if (
+            isinstance(test_score, (int,float))
+            and not isinstance(test_score, bool)
+            and  math.isfinite(test_score)
+        ):
+            cv_test_gap = abs(result['best_score'] - test_score)
+
+            if cv_test_gap > 0.15:
+                gap_warning = "Large difference between CV and test scores"
+            else:
+                gap_warning = "No large discrepancy detected"
+        else:
+            test_score  = None
+
+    
+    elapsed = time.monotonic() - result["started_at"]
+    minutes, seconds = divmod(int(elapsed), 60)    
     report_lines = [
-    "# Run report",
+    "##Run report",
     "",
+    f"- Total runtime: {minutes}m {seconds}s",
     f"- Goal: {args.user_query}",
     f"- Dataset: {args.dataset_name}",
     f"- Fatal error: {error}",
     f"- Plan (target / task / metric): {plan_line}",
     f"- Rounds: {len(result['history'])}",
-    f"- Best CV score: {result['best_score']:.3f}" if succeeded else "- Best CV score: no successful run",
-    f"- Best model: {best_model}",
+    f"- Best CV score: {result['best_score']:.3f}" if succeded else "- Best CV score: no successful run",
+    f"- Best model: {result.get('best_model_name') or 'No successful model'}",
+    f"- Run Status: {run_status}"
+    f"- Target CV score: {result['target_score']:.3f}",
+    f"- Finalization: {result.get("finalization_status", "not_required")}"
+    f"- Last Error: {result.get("evaluation_result") or 'none'}"
     f"- Outliers: {result.get('outlier_report') or 'n/a'}",
+    f"- Test score: {test_score:.3f}" if cv_test_gap is not None 
+    else "- CV-test gap: unavailabe"
+    f"- Evaluation warning: {gap_warning}"
     "",
-    "## Score per round",
+    "###Score per round",
     round_text,
 ]
     report = "\n".join(report_lines)
@@ -962,15 +1152,17 @@ if __name__ == "__main__":
     output_path.mkdir(parents=True, exist_ok=True)
     (output_path / "report.md").write_text(report)
     with open(output_path / "plan.txt", "w", encoding="utf-8") as f:
-        f.write(
-            f"Target: {plan.target_column}\n"
-            f"Task: {plan.task_type}\n"
-            f"Models: {','.join(plan.models_to_try)}\n"
-            f"Metric: {plan.metric}\n"
-            f"Reasoning: {plan.reasoning}\n"
-        )
-
-    selected_files = ["best_model.py", "final_output.txt", "plan.txt"]
+        if plan is not None:
+            f.write(
+                 f"Target: {plan.target_column}\n"
+                f"Task: {plan.task_type}\n"
+                f"Models: {','.join(plan.models_to_try)}\n"
+                f"Metric: {plan.metric}\n"
+                f"Reasoning: {plan.reasoning}\n"
+            )
+        else:
+            f.write("No valid plan was produced")
+    selected_files = ["best_model.py", "final_output.txt"]
     if not Path("best_model.py").is_file():
         selected_files +=["model.py", "output.txt"]
     for file in selected_files:

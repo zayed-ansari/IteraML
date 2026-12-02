@@ -12,6 +12,7 @@ from sklearn.metrics import (
     confusion_matrix,
     roc_auc_score
 )
+import json
 
 @tool
 def inspect_dataset(file_path) -> dict:
@@ -109,5 +110,8 @@ def evaluate_models(
 
         except Exception as e:
             print(f"Evaluation failed for {name}: {e}")
-
+    with open("test_results.json", "w", encoding="utf-8") as f:
+        json.dump(results, f, indent= 4, allow_nan=False)
     return results
+
+
