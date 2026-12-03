@@ -1,5 +1,7 @@
-import pandas as pd
+import json
 import os
+
+import pandas as pd
 from langchain_core.tools import tool
 import numpy as np
 from sklearn.base import clone
@@ -12,7 +14,6 @@ from sklearn.metrics import (
     confusion_matrix,
     roc_auc_score
 )
-import json
 
 @tool
 def inspect_dataset(file_path) -> dict:
@@ -29,8 +30,6 @@ def inspect_dataset(file_path) -> dict:
         "dtypes":df.dtypes.astype(str).to_dict(),
         "missing": df.isnull().sum().to_dict()
     }
-
-import pandas as pd
 
 def inspect_target(df: pd.DataFrame, target: str) -> dict:
     y = pd.to_numeric(df[target], errors="coerce").dropna()
@@ -68,9 +67,7 @@ def evaluate_models(
                 metrics = {
                     "r2": r2_score(y_test, y_pred),
                     "mae": mean_absolute_error(y_test, y_pred),
-                    "rmse": np.sqrt(
-                        mean_squared_error(y_test, y_pred)
-                    )
+                    "rmse": float(np.sqrt(mean_squared_error(y_test, y_pred)))
                 }
 
             elif task_type == "classification":
@@ -111,7 +108,5 @@ def evaluate_models(
         except Exception as e:
             print(f"Evaluation failed for {name}: {e}")
     with open("test_results.json", "w", encoding="utf-8") as f:
-        json.dump(results, f, indent= 4, allow_nan=False)
+        json.dump(results, f, indent=4, allow_nan=False)
     return results
-
-

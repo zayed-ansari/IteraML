@@ -192,7 +192,7 @@ def analyst_node(state: MLProjectState):
          - Use the regular hyphen-minus character (-), never en dash (–) or em dash (—).
          - Do not use curly quotes. Use regular quotes (" or ').
          - Do not use Unicode bullets or special symbols.
-         - Write plain text suitable for saving into a requirements.txt file.
+         - Write plain text suitable for saving into a generated_requirements.txt file.
          - Dependency names must be valid PyPI package names.
          Set requested_target to the target column name the user wrote, copied exactly,
          even if it does not exist in the dataset. If the user named none, use "".
@@ -614,108 +614,108 @@ def get_remaining_time(state: MLProjectState) -> float:
    return max(0, state["max_runtime"] - elapsed)
 
 # executor node
+# executor node
 def executor_node(state: MLProjectState):
-   for file in ("results.json", "test_results.json", "eda.png"):
+    for file in ("results.json", "test_results.json", "eda.png"):
         Path(file).unlink(missing_ok=True)
 
-   if state.get("dependency_status") == "failed":
-      return {
-      "execution_status": "failed",
-      "execution_logs": "",
-      "evaluation_result": (
+    if state.get("dependency_status") == "failed":
+        return {
+        "execution_status": "failed",
+        "execution_logs": "",
+        "evaluation_result": (
             "Dependency installation failed:\n"
             + state.get("dependency_logs", "")
-      )
-   }
-   errors = ""
-   logs = ""
-   returncode = 1
-   remaining = get_remaining_time(state)
-   if remaining <=0:
-      return{
-         "execution_status": "failed",
-         "execution_logs": "",
-         "evaluation_result": "Overall workflow time budget exhausted"
-      }
-   timeout = min(state.get("execution_timeout", 300),remaining)
-   try:
-      result = subprocess.run([sys.executable, "model.py"],
-                              capture_output=True, text=True, timeout=timeout)
-      status = "success" if result.returncode == 0 else "failed"
-      logs, errors, returncode = result.stdout, result.stderr, result.returncode
-   except subprocess.TimeoutExpired:
-      status = "failed"
-      errors = f"Script timed out after {timeout:.1f} seconds"
+        )
+    }
+    errors = ""
+    logs = ""
+    returncode = 1
+    remaining = get_remaining_time(state)
 
-   except OSError as e:
-      status = "failed"
-      errors = str(e)
+    if remaining <=0:
+        return{
+            "execution_status": "failed",
+            "execution_logs": "",
+            "evaluation_result": "Overall workflow time budget exhausted"
+        }
+    timeout = min(state.get("execution_timeout", 300),remaining)
+    try:
+        result = subprocess.run([sys.executable, "model.py"],
+                                capture_output=True, text=True, timeout=timeout)
+        status = "success" if result.returncode == 0 else "failed"
+        logs, errors, returncode = result.stdout, result.stderr, result.returncode
+    except subprocess.TimeoutExpired:
+        status = "failed"
+        errors = f"Script timed out after {timeout:.1f} seconds"
+    except OSError as e:
+        status = "failed"
+        errors = str(e)
 
-   with open("output.txt", "w", encoding="utf-8") as f:
-      f.write("Model Output:\n" + logs + "\n\nWarnings / Errors:\n" + errors)
+    with open("output.txt", "w", encoding="utf-8") as f:
+        f.write("MODEL OUTPUT:\n" + logs + "\n\nWARNINGS / ERRORS:\n" + errors)
 
-   update = {
-      "execution_status": status,
-      "execution_logs": logs,
-      "evaluation_result": errors if returncode != 0 else "",
-      "messages": [AIMessage(content="Code executed")],
-   }
+    update = {
+        "execution_status": status,
+        "execution_logs": logs,
+        "evaluation_result": errors if returncode != 0 else "",
+        "messages": [AIMessage(content="Code executed")],
+    }
 
-   if status == "success":
-      try:
-         with open("results.json") as f:
-               scores = json.load(f)
-         if not isinstance(scores, dict) or not scores:
-            raise ValueError("results.json must contain model scores")
+    if status == "success":
+        try:
+            with open("results.json") as f:
+                scores = json.load(f)
+            if not isinstance(scores, dict) or not scores:
+                raise ValueError("results.json must contain model scores")
 
-         for model, score in scores.items():
-            if (
-               isinstance(score, bool)
-               or not isinstance(score, (int, float))
-               or not math.isfinite(score)
-            ):
-               raise ValueError(f"Invalid score for {model}: {score}")
-         try:
-            with open("test_results.json", encoding="utf-8") as f:
-               test_results = json.load(f)
+            for model, score in scores.items():
+                if (
+                    isinstance(score, bool)
+                    or not isinstance(score, (int, float))
+                    or not math.isfinite(score)
+                ):
+                    raise ValueError(f"Invalid score for {model}: {score}")
+            try:
+                with open("test_results.json", encoding="utf-8") as f:
+                    test_results = json.load(f)
 
-            if not isinstance(test_results, dict):
-               test_results = {}
+                if not isinstance(test_results, dict):
+                    test_results = {}
 
-         except (FileNotFoundError, json.JSONDecodeError):
-               test_results = {}
-         best_model_name = max(scores, key=scores.get)
-         new_score = scores[best_model_name]
-         prev_best = state.get("best_score", float("-inf"))
+            except (FileNotFoundError, json.JSONDecodeError):
+                test_results = {}
+            best_model_name = max(scores, key=scores.get)
+            new_score = scores[best_model_name]
+            prev_best = state.get("best_score", float("-inf"))
+            if new_score > prev_best:
+                shutil.copy("model.py", "best_model.py")
+                shutil.copy("output.txt", "best_output.txt")
+                shutil.copy(state["requirements_needed"], "best_requirements.txt")
+                if Path("eda.png").is_file():
+                    shutil.copy("eda.png", "best_eda.png")
+                else:
+                    Path("best_eda.png").unlink(missing_ok=True)
 
-         if new_score > prev_best:
-            shutil.copy("model.py", "best_model.py")   
-            shutil.copy("model.py", "best_model.py")
-            shutil.copy("output.txt", "best_output.txt")
-            shutil.copy(state["requirements_needed"], "requirements.txt")
-            if Path("eda.png").is_file():
-                shutil.copy("eda.png", "final_eda.png")
-            else:
-                Path("final_eda.png").unlink(missing_ok=True)
-            update['best_plan'] = state['plan']
-            update['best_model_name'] = best_model_name        
-            metrics = test_results.get(best_model_name, {})
-            update["best_test_results"] = metrics if isinstance(metrics, dict) else {}
-         update["best_score"] = max(prev_best, new_score)
-         update["history"] = [{
-                     "models": list(scores.keys()),
-                     "scores": scores,
-                     "feedback_used": state.get("last_improve_feedback", "")
-                     }]
+                update['best_plan'] = state['plan']
+                update['best_model_name'] = best_model_name        
+                metrics = test_results.get(best_model_name, {})
+                update["best_test_results"] = metrics if isinstance(metrics, dict) else {}
+            update["best_score"] = max(prev_best, new_score)
+            update["history"] = [{
+                                "models": list(scores.keys()),
+                                "scores": scores,
+                                "feedback_used": state.get("last_improve_feedback", "")
+                            }]
   
-      except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
+        except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
             update["execution_status"] = "failed"
             update["evaluation_result"] = (
                 "Script ran but did not write a valid results.json "
                 "with a numeric score per model."
             )
 
-   return update
+    return update
 
 # score router
 def score_router(state: MLProjectState):
@@ -736,7 +736,7 @@ def score_router(state: MLProjectState):
     if state.get("improve_attempts", 0) >= 3:
         return "finalize"
 
-    patientce = 2
+    patience = 2
     min_delta = 0.01
 
     no_improvement = 0
@@ -747,12 +747,47 @@ def score_router(state: MLProjectState):
         else:
             no_improvement +=1
         best = max(best, score)
-    if no_improvement >= patientce:
+    if no_improvement >= patience:
         return "finalize"
 
     return "improve"
 
-# Improve node is used when the score achieved by the model isn't upto the target score
+# score router
+def score_router(state: MLProjectState):
+    if get_remaining_time(state) <= 0:
+      print("Maximum workflow runtime reached.")
+      return END
+    
+    if state["execution_status"] != "success":
+      if state["iteration"] >= MAX_ATTEMPTS:
+          if state.get("history"):
+              return "finalize"
+          return END
+      return "diagnose"
+    scores = [max(h["scores"].values()) for h in state["history"]]
+
+    if state.get("best_score", float("-inf")) >= state["target_score"]:
+      return END
+    if state.get("improve_attempts", 0) >= 3:
+      return "finalize"
+
+    patientce = 2
+    min_delta = 0.01
+
+    no_improvement = 0
+    best = scores[0]
+    for score in scores[1:]:
+      if score - best >= min_delta:
+          no_improvement = 0
+      else:
+          no_improvement +=1
+      best = max(best, score)
+    if no_improvement >= patientce:
+      return "finalize"
+
+    return "improve"
+
+# improve node
 def improve_node(state: MLProjectState):
     score = state.get("best_score", float("-inf"))
     target = state["target_score"]
@@ -876,15 +911,16 @@ def finalize_node(state:MLProjectState):
             f.write(
                 "Final output from the best model:\n" + result.stdout + "\n" + result.stderr)
         return {
-            "finalization_status": status
+            "finalization_status": status,
+            "evaluation_result": result.stderr if status == "failed" else state.get("evaluation_result", "")
         }
     except subprocess.TimeoutExpired:
         return{
             "finalization_status": "failed",
             "evaluation_result": (
                 f"Finalization timed out after {timeout} seconds. "
-                f"Consider --timeout {timeout * 2} if training"
-                "requires more time!"
+               "Check the remaining workflow budget and training cost "
+                "before increasing --timeout or --max_runtime."
             )
         }
     except OSError as e:
@@ -893,6 +929,7 @@ def finalize_node(state:MLProjectState):
             "evaluation_result": str(e)
         }
 
+# outlier checker node
 def outlier_check_node(state:MLProjectState):
     if state.get("outlier_checked", False):
         return {}
@@ -932,9 +969,8 @@ def outlier_check_node(state:MLProjectState):
     if not has_outlier:
         return {
             "outlier_checked": True,
-            "outlier_report": (
-            f"No outliers removed using {multiplier} IQR"
-        )}
+            "outlier_report": "No upper-tail outliers detected"
+        }
     answer = interrupt({
         "message":(
             f"Outliers analysis for '{target}':\n"
@@ -953,6 +989,12 @@ def outlier_check_node(state:MLProjectState):
     mask = df[target] > upper_bound
     n_outliers = int(mask.sum())
     
+    if n_outliers == 0:
+        return {
+            "outlier_checked": True,
+            "outlier_report": f"No outliers removed using {multiplier} IQR"
+        }
+
     cleaned_df = df[~mask]
     path = Path(state['dataset_name'])
     output_dir = Path(state['output_dir'])
@@ -979,7 +1021,10 @@ def cleanup_artifact():
         'model.py',
         'output.txt',
         'final_output.txt',
-        'generated_requirements.txt'
+        'generated_requirements.txt',
+        'best_eda.png',
+        'requirements.txt',
+
     ]
     for file in files:
         path = Path(file)
@@ -1040,7 +1085,7 @@ workflow.add_edge("finalize", END)
 
 
 agent = workflow.compile(checkpointer=InMemorySaver())
-config = {"configurable": {"thread_id": str(uuid4())}}
+config = {"configurable": {"thread_id": str(uuid4())}, "recursion_limit": 100}
 
 
 
@@ -1053,45 +1098,75 @@ if __name__ == "__main__":
     parser.add_argument("--out", type = str, default="output")
     parser.add_argument("--timeout", type= int, default=300, help="Maximum model execution time in seconds!")
     parser.add_argument("--max_runtime", type=int, default=1320, help ="Overall workflow budget in seconds")
+
     args = parser.parse_args()
+
     if not Path(args.dataset_name).is_file():
         parser.error(f"dataset not found: {args.dataset_name}")
+
     cleanup_artifact()
+   
     initial_state = {
-    "started_at": time.monotonic(),
-    "max_runtime": args.max_runtime,
-    "user_query": args.user_query,
-    "output_dir": args.out,
-    "dataset_name": args.dataset_name,
-    "execution_timeout": args.timeout,
-    "dataset_details": "",
-    "plan_text": "",
-    "dependencies": "",
-    "llm_calls": 0,
-    "messages": [],
-    "generated_code": "",
-    "iteration": 0,
-    "history": [],         
-    "target_score": args.target_score,
-    "best_score": float("-inf"),
-    "improve_attempts": 0,
-    "plan_attempts": 0,
-    "fatal_error":"",
-    "feedback": "",
-    "retry_feedback": "",
-    "problems": [],
-    "last_improve_feedback": "",
-    "execution_status": "",
-    "execution_logs": "",
-    "evaluation_result": "",
-    "outlier_checked": False,
-    "outlier_report": "",
-    "dependency_status": "",
-    "dependency_logs": "",
-    "finalization_status": "not_required",
-    "best_model_name": "",
-    "best_test_results": {},
-}
+            # workflow tracking
+            "messages": [],
+            "llm_calls": 0,
+
+            # user input
+            "user_query": args.user_query,
+            "dataset_name": args.dataset_name,
+            "target_score": args.target_score,
+            "output_dir": args.out,
+
+            # analyst output
+            "dataset_details": "",
+            "plan_text": "",
+            "plan_status": "",
+
+            # validator output
+            "problems": [],
+            "plan_attempts": 0,
+            "fatal_error": "",
+
+            # outlier output
+            "outlier_checked": False,
+            "outlier_report": "",
+
+            # coder output
+            "generated_code": "",
+
+            # dependency output
+            "dependencies": [],
+            "dependency_status": "",
+            "dependency_logs": "",
+
+            # executor output
+            "execution_status": "",
+            "execution_logs": "",
+            "evaluation_result": "",
+
+            # retry output
+            "iteration": 0,
+            "retry_feedback": "",
+
+            # improvement output
+            "feedback": "",
+            "improve_attempts": 0,
+            "last_improve_feedback": "",
+
+            # evaluator output
+            "history": [],
+            "best_score": float("-inf"),
+            "best_model_name": "",
+            "best_test_results": {},
+
+            # finalization output
+            "finalization_status": "not_required",
+
+            # runtime tracking
+            "started_at": time.monotonic(),
+            "max_runtime": args.max_runtime,
+            "execution_timeout": args.timeout,
+        }
     result = agent.invoke(initial_state, config=config)
     while result.get("__interrupt__"):
         payload = result["__interrupt__"][0].value
@@ -1107,23 +1182,20 @@ if __name__ == "__main__":
     with open("runs.jsonl", "a") as f:
         f.write(json.dumps({"dataset": initial_state["dataset_name"],
                             "fatal_error": result.get("fatal_error"),
-                           "history": result["history"]}, default=str) + "\n")
+                            "history": result["history"]}, default=str) + "\n")
+        
     lines = []
     plan = result.get("best_plan") or result.get("plan")
     for i, h in enumerate(result['history'], start=1):
         best = max(h['scores'], key=h['scores'].get)
         lines.append(f"Round {i}: best {best} = {h['scores'][best]:.3f} ({len(h['scores'])} models)")
 
-    all_scores = [(score, model) for h in result["history"] for model, score in h["scores"].items()]
-    if all_scores:
-        top_score, best_model = max(all_scores)
-    else:
-        best_model = "no successful run"
     round_text = "\n".join(lines)
     plan_line = (f"{plan.target_column} / {plan.task_type} / {plan.metric}"
              if hasattr(plan, "target_column") else "no plan produced")
     error = result.get("fatal_error") or "none"
     succeded = bool(result["history"])
+
     if not succeded:
         run_status = "Failed"
     elif result.get("finalization_status") == "failed":
@@ -1134,7 +1206,7 @@ if __name__ == "__main__":
         run_status = "Target Achieved"
 
     else:
-        run_status = "Output below target"
+        run_status = "Output achieved below target"
 
     test_metrics = result.get("best_test_results", {})
 
@@ -1166,35 +1238,37 @@ if __name__ == "__main__":
     elapsed = time.monotonic() - result["started_at"]
     minutes, seconds = divmod(int(elapsed), 60)    
     report_lines = [
-    "##Run report",
+    "## Run report",
     "",
     f"- Total runtime: {minutes}m {seconds}s",
     f"- Goal: {args.user_query}",
     f"- Dataset: {args.dataset_name}",
+    f"- Dataset used for training: {result['dataset_name']}",
+    f"- Run Status: {run_status}",
     f"- Fatal error: {error}",
     f"- Plan (target / task / metric): {plan_line}",
-    f"- Dataset used for training: {result['dataset_name']}",
     f"- Rounds: {len(result['history'])}",
     f"- Best CV score: {result['best_score']:.3f}" if succeded else "- Best CV score: no successful run",
     f"- Best model: {result.get('best_model_name') or 'No successful model'}",
-    f"- Run Status: {run_status}",
     f"- Target CV score: {result['target_score']:.3f}",
+    f"- Test score: {test_score:.3f}" if cv_test_gap is not None 
+    else "- CV-test gap: unavailabe",
+    f"- CV-test gap: {cv_test_gap:.3f}" if cv_test_gap is not None else "- CV-test gap: unavailable",
+    f"- Evaluation warning: {gap_warning}",
     f"- Finalization: {result.get("finalization_status", "not_required")}",
     f"- Last Error: {result.get("evaluation_result") or 'none'}",
     f"- Outliers: {result.get('outlier_report') or 'n/a'}",
-    f"- Test score: {test_score:.3f}" if cv_test_gap is not None 
-    else "- CV-test gap: unavailabe",
-    f"- Evaluation warning: {gap_warning}",
     "",
-    "###Score per round",
-    round_text,
+    "### Score per round",
+    round_text or "No successful rounds.",
 ]
     report = "\n".join(report_lines)
     print(result)
+
     source = Path.cwd()
     output_path = Path(args.out)
     output_path.mkdir(parents=True, exist_ok=True)
-    (output_path / "report.md").write_text(report)
+    (output_path / "report.md").write_text(report, encoding="utf-8")
     with open(output_path / "plan.txt", "w", encoding="utf-8") as f:
         if plan is not None:
             f.write(
@@ -1206,6 +1280,7 @@ if __name__ == "__main__":
             )
         else:
             f.write("No valid plan was produced")
+    # collect artifacts
     selected_files = ["best_model.py", 
                       "final_output.txt", 
                       "generated_requirements.txt"]
