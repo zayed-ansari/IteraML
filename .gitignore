@@ -1,0 +1,43 @@
+# python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# virtual environment
+.venv/
+venv/
+myenv/
+
+# credentials
+.env
+.env.*
+!.env.example
+
+# editor files
+.vscode/
+.idea/
+
+# datasets
+datasets/
+
+# generated code
+model.py
+best_model.py
+
+# generated dependencies
+generated_requirements.txt
+best_requirements.txt
+
+# generated results
+results.json
+test_results.json
+output.txt
+best_output.txt
+final_output.txt
+runs.jsonl
+eda.png
+best_eda.png
+output/
+
+# practice files
+practice.ipynb

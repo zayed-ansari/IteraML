@@ -25,9 +25,6 @@ from langgraph.types import Command, interrupt
 # Local imports
 from tools import inspect_dataset, inspect_target
 
-from langgraph.checkpoint.postgres import PostgresSaver
-from langchain_groq import ChatGroq
-
 load_dotenv()
 
 llm = ChatOllama(
@@ -1013,18 +1010,18 @@ def outlier_check_node(state:MLProjectState):
         )
         }
 def cleanup_artifact():
-    files =[
-        'results.json',
-        'test_results.json',
-        'eda.png',
-        'best_model.py',
-        'model.py',
-        'output.txt',
-        'final_output.txt',
-        'generated_requirements.txt',
-        'best_eda.png',
-        'requirements.txt',
-
+    files = [
+        "results.json",
+        "test_results.json",
+        "eda.png",
+        "best_eda.png",
+        "best_model.py",
+        "model.py",
+        "output.txt",
+        "best_output.txt",
+        "final_output.txt",
+        "generated_requirements.txt",
+        "best_requirements.txt"
     ]
     for file in files:
         path = Path(file)
@@ -1281,19 +1278,24 @@ if __name__ == "__main__":
         else:
             f.write("No valid plan was produced")
     # collect artifacts
-    selected_files = ["best_model.py", 
-                      "final_output.txt", 
-                      "generated_requirements.txt"]
-    if not Path("best_model.py").is_file():
-        selected_files +=["model.py", "output.txt"]
-    for file in selected_files:
-        path = source / file
-        if path.is_file():
-            shutil.move(str(path), str(output_path / path.name))
+    if Path("best_model.py").is_file():
+        artifacts = {
+            "best_model.py": "best_model.py",
+            "best_output.txt": "best_output.txt",
+            "best_requirements.txt": "generated_requirements.txt",
+            "best_eda.png": "eda.png",
+            "final_output.txt": "final_output.txt"
+        }
+    else:
+        artifacts = {
+            "model.py":"model.py",
+            "output.txt":"output.txt",
+            "generated_requirements.txt":"generated_requirements.txt",
+            "eda.png": "eda.png"
+        }
 
-    eda_path = source / "eda.png"
-    if eda_path.is_file():
-        shutil.move(
-            str(eda_path),
-            str(output_path / eda_path.name)
-        )
+    for src, dest in artifacts.items():
+        path = source / src
+
+        if path.is_file():
+            shutil.move(str(path), str(output_path / dest))
