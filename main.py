@@ -1,701 +1,724 @@
-import time
-import shutil 
-import pandas as pd
-import os 
+# Standard imports
+import argparse
+import json
 import math
 import operator
+import shutil
 import subprocess
 import sys
-import json
-import argparse
-import sklearn, pandas
-
-from typing import Literal
-from uuid import uuid4
-from dotenv import load_dotenv
-from pydantic import BaseModel, Field
-
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.types import Command
-from typing import TypedDict, Annotated 
-from langchain_ollama import ChatOllama
-from langchain_core.tools import tool
-from langgraph.types import interrupt
-from langgraph.graph import StateGraph, START, END
-from langgraph.checkpoint.postgres import PostgresSaver
+import time
 from pathlib import Path
-from langchain_core.messages import (
-    AnyMessage, 
-    HumanMessage,   
-    AIMessage, 
-    SystemMessage 
-)
+from typing import Annotated, Literal, TypedDict
+from uuid import uuid4
+
+# External imports
+import pandas as pd
+import sklearn
+from dotenv import load_dotenv
+from pydantic import BaseModel
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
+from langchain_ollama import ChatOllama
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+# Local imports
+from tools import inspect_dataset, inspect_target
+
+from langgraph.checkpoint.postgres import PostgresSaver
 from langchain_groq import ChatGroq
-
-
-from tools import inspect_dataset, inspect_target, evaluate_models
 
 load_dotenv()
 
 llm = ChatOllama(
-    model="gpt-oss:20b",
-    base_url="http://localhost:11434",
-    temperature=0,
-    num_ctx=16384,
-    reasoning="low"
+   model="gpt-oss:20b",
+   base_url="http://localhost:11434",
+   temperature=0,
+   num_ctx=16384,
+   reasoning="low"
 )
 
 class Plan(BaseModel):
-    task_type: Literal["classification", "regression"]
-    drop_columns: list[str]
-    reasoning: str
-    target_column: str
-    preprocessing: list[str]
-    models_to_try: list[str]
-    metric: str
-    dependencies: list[str]
-    dependency_logs: str
-    requested_target: str
+   task_type: Literal["classification", "regression"]
+   drop_columns: list[str]
+   reasoning: str
+   target_column: str
+   preprocessing: list[str]
+   models_to_try: list[str]
+   metric: str
+   dependencies: list[str]
+   dependency_logs: str
+   requested_target: str
 
 class CodeOutput(BaseModel):
-    explaination: str
-    language: str
-    code: str
+   explaination: str
+   language: str
+   code: str
+
+class RetryDecision(BaseModel):
+   responsible_node: Literal["analyst", "coder"]
+   reason: str
 
 class MLProjectState(TypedDict):
-    messages: Annotated[list[AnyMessage], operator.add]
+   # workflow tracking
+   messages: Annotated[list[AnyMessage], operator.add]
+   llm_calls: int
 
-    # user input
-    user_query: str
-    dataset_name: str
+   # user input
+   user_query: str
+   dataset_name: str
+   target_score: float
+   output_dir: str
 
-    # analyst output
-    dataset_details: str
-    project_plan: str
+   # analyst output
+   dataset_details: str
+   project_plan: str
+   plan_text: str
+   plan: Plan
+   plan_status: str
+   target_stats: dict
 
-    # coder output
-    generated_code: str
+   # validator output
+   problems: list[str]
+   plan_attempts: int
+   fatal_error: str
 
-    # save code
-    saved_code: str
+   # outlier output
+   outlier_checked: bool
+   outlier_report: str
 
-    # executor output
-    execution_status: str
-    execution_logs: str
-    iteration: int
+   # coder output
+   generated_code: str
+   saved_code: str
 
-    # evaluator output
-    evaluation_result: str
-    next_agent: str
-    
-    # retry output
-    retry_feedback: str
-    retry_decision: str
+   # dependency output
+   dependencies: list[str]
+   requirements_needed: str
+   installed_packages: str
+   dependency_status: str
+   dependency_logs: str
 
-    # workflow tracking 
-    llm_calls: int
-    iteration: int
-    dependencies: str
-    requirements_needed: str
-    installed_packages: str
-    plan_text: str
-    plan:Plan
-    plan_text: str
-    problems: list[str]
-    plan_attempts: int
-    feedback: str
-    best_score: float
-    history: Annotated[list, operator.add] 
-    target_score: float
-    improve_attempts: int
-    last_improve_feedback: str
-    fatal_error: str
-    target_stats: dict
-    outlier_report: str
-    execution_timeout: int
-    outlier_checked: bool
-    dependency_status: str
-    dependency_logs: str
-    finalization_status: str
-    best_plan : Plan
-    best_model_name: str
-    started_at: float
-    max_runtime: int
-    best_test_result: str
-class RetryDecision(BaseModel):
-    responsible_node: Literal["analyst", "coder"]
-    reason: str
+   # executor output
+   execution_status: str
+   execution_logs: str
+   evaluation_result: str
+
+   # retry output
+   retry_feedback: str
+   retry_decision: str
+   iteration: int
+
+   # improvement output
+   feedback: str
+   improve_attempts: int
+   last_improve_feedback: str
+
+   # evaluator output
+   best_score: float
+   best_plan: Plan
+   best_model_name: str
+   best_test_results: dict
+   history: Annotated[list, operator.add]
+   next_agent: str
+   
+   # finalization output
+   finalization_status: str
+
+   # runtime tracking
+   started_at: float
+   max_runtime: int
+   execution_timeout: int
+
 
 def profile_df(df: pd.DataFrame) -> str:
-    rows = []
-    for c in df.columns:
-        s = df[c]
-        rows.append(
-            f"- {c}: dtype={s.dtype}, unique={s.nunique()}, "
-            f"missing={s.isna().sum()}, sample={s.dropna().unique()[:5].tolist()}"
-        )
-    return f"{len(df)} rows\n" + "\n".join(rows)
+   rows = []
+   for c in df.columns:
+      s = df[c]
+      rows.append(
+         f"- {c}: dtype={s.dtype}, unique={s.nunique()}, "
+         f"missing={s.isna().sum()}, sample={s.dropna().unique()[:5].tolist()}"
+      )
+   return f"{len(df)} rows\n" + "\n".join(rows)
 
-# Structuring the LLM to give output in a format
+# structured output
 structured_llm = llm.with_structured_output(Plan)
 code_llm = llm.with_structured_output(CodeOutput)
 routing_llm = llm.with_structured_output(RetryDecision)
 MAX_ATTEMPTS = 3
 
 
-# Analyst Node -> The START of the node who work is to work around the dataset and build a plan which will become input for the coder node
+# analyst Node 
 def analyst_node(state: MLProjectState):
-    details = inspect_dataset.invoke({"file_path": state["dataset_name"]})
-    prompt = f"""User goal: {state['user_query']}
+   details = inspect_dataset.invoke({"file_path": state["dataset_name"]})
+   prompt = f"""User goal: {state['user_query']}
+         Dataset summary:
+         {details}
+         Write the ML plan."""
+   
+   if state.get("problems"):
+      prompt += (
+         f"\n\nYour previous plan was REJECTED by validation:\n"
+         f"{state['problems']}\n"
+         f"Previous plan:\n{state.get('plan_text', '')}\n"
+         "Fix these problems."
+      )
 
-            Dataset summary:
-            {details}
+   if state.get("retry_feedback"):
+      prompt += (
+         f"\n\nIMPORTANT: Your previous plan led to a failure.\n"
+         f"{state['retry_feedback']}\n\n"
+         f"Previous plan:\n{state.get('plan_text', '')}\n"
+         "Revise the plan to avoid this."
+      )
 
-            Write the ML plan."""
-    if state.get("problems"):
-        prompt += (
-            f"\n\nYour previous plan was REJECTED by validation:\n"
-            f"{state['problems']}\n"
-            f"Previous plan:\n{state.get('plan_text', '')}\n"
-            "Fix these problems."
-        )
+   if state.get("feedback"):
+      prompt += (
+         f"\n\nIMPORTANT: Your previous plan ran successfully "
+         f"but did not meet the target score.\n"
+         f"{state['feedback']}\n\n"
+         f"Previous plan:\n{state.get('plan_text', '')}\n"
+         "Improve the ML approach while keeping the same task type "
+         "and target column."
+      )
+   try:
+      plan = structured_llm.invoke([
+      SystemMessage(content=(
+         f"""You are a data analyst. Given a dataset summary and the user's goal, 
+         write a short ML plan and list all Python dependencies required to build the code. Include matplotlib in the dependencies for minimal EDA
+         visualization.
 
-    if state.get("retry_feedback"):
-        prompt += (
-            f"\n\nIMPORTANT: Your previous plan led to a failure.\n"
-            f"{state['retry_feedback']}\n\n"
-            f"Previous plan:\n{state.get('plan_text', '')}\n"
-            "Revise the plan to avoid this."
-        )
+         STRICT OUTPUT RULES:
+         - Use ASCII characters ONLY (Unicode code points 0-127).
+         - Use the regular hyphen-minus character (-), never en dash (–) or em dash (—).
+         - Do not use curly quotes. Use regular quotes (" or ').
+         - Do not use Unicode bullets or special symbols.
+         - Write plain text suitable for saving into a requirements.txt file.
+         - Dependency names must be valid PyPI package names.
+         Set requested_target to the target column name the user wrote, copied exactly,
+         even if it does not exist in the dataset. If the user named none, use "".
+         Never replace a name the user wrote with a different column.
+         If a column is dominated by one value (such as 0), consider whether that 
+         value means 'none' or 'missing', and if so plan an indicator feature for it.
+         For classification, the target must be a categorical/binary column with few unique values
+         (e.g. 0/1). Never choose a continuous measurement as the target. Prefer a column named
+         like outcome, class, label, or target.
+         Report MAE alongside R².
+         For regression tasks, inspect the target distribution.
 
-    if state.get("feedback"):
-        prompt += (
-            f"\n\nIMPORTANT: Your previous plan ran successfully "
-            f"but did not meet the target score.\n"
-            f"{state['feedback']}\n\n"
-            f"Previous plan:\n{state.get('plan_text', '')}\n"
-            "Improve the ML approach while keeping the same task type "
-            "and target column."
-        )
-    try:
-         plan = structured_llm.invoke([
-        SystemMessage(content=(
-            f"""You are a data analyst. Given a dataset summary and the user's goal, 
-            write a short ML plan and list all Python dependencies required to build the code.Also perform Exploratory Data Analysis on the dataset using matplotib and seaborn libraries just minimal EDA that's it, and it should store the image in the present working directory. Save the image using matplotlib imsave module
-            STRICT OUTPUT RULES:
-            - Use ASCII characters ONLY (Unicode code points 0-127).
-            - Use the regular hyphen-minus character (-), never en dash (–) or em dash (—).
-            - Do not use curly quotes. Use regular quotes (" or ').
-            - Do not use Unicode bullets or special symbols.
-            - Write plain text suitable for saving into a requirements.txt file.
-            - Dependency names must be valid PyPI package names.
-            Set requested_target to the target column name the user wrote, copied exactly,
-            even if it does not exist in the dataset. If the user named none, use "".
-            Never replace a name the user wrote with a different column.
-            If a column is dominated by one value (such as 0), consider whether that 
-            value means 'none' or 'missing', and if so plan an indicator feature for it.
-            For classification, the target must be a categorical/binary column with few unique values
-            (e.g. 0/1). Never choose a continuous measurement as the target. Prefer a column named
-            like outcome, class, label, or target.
-            Report MAE alongside R².
-            For regression tasks, inspect the target distribution.
+         Consider:
+         - Maximum versus 99th percentile.
+         - Number of IQR outliers.
+         - Target skewness.
 
-            Consider:
-            - Maximum versus 99th percentile.
-            - Number of IQR outliers.
-            - Target skewness.
+         Use these statistics to identify potential data quality issues
+         and explain their impact on model performance.
 
-            Use these statistics to identify potential data quality issues
-            and explain their impact on model performance.
+         Do not recommend target transformation solely because
+         the target distribution is skewed.
 
-            Do not recommend target transformation solely because
-            the target distribution is skewed.
+         Never remove outliers unless drop_outliers is enabled.
 
-            Never remove outliers unless drop_outliers is enabled.
+         If target transformation is explicitly justified, ensure
+         predictions are inverse-transformed before evaluation.
 
-            If target transformation is explicitly justified, ensure
-            predictions are inverse-transformed before evaluation.
+         Compute all CV and test metrics on the original target scale.
+         Report R2, RMSE and MAE for regression.
+         Use R2 as the primary model selection metric.
 
-            Compute all CV and test metrics on the original target scale.
-            Report R2, RMSE and MAE for regression.
-            Use R2 as the primary model selection metric.
+         For classification, use accuracy as the primary model
+         selection metric and report weighted F1 alongside it.
+      
+         Installed versions: scikit-learn {sklearn.__version__}, pandas {pd.__version__} and apply the version number only for these two don't use it for other libraries. Use only APIs that exist in these versions.")"""
+      )),
+      HumanMessage(content=prompt),
 
-            For classification, use accuracy as the primary model
-            selection metric and report weighted F1 alongside it.
-       
-            Installed versions: scikit-learn {sklearn.__version__}, pandas {pandas.__version__} and apply the version number only for these two don't use it for other libraries. Use only APIs that exist in these versions.")"""
-        )),
-        HumanMessage(content=prompt),
+   ])
+      
+   except Exception as e:
+      return {
+         "problems": [f"Analyst could not produce a plan: {e}"],
+         "plan_attempts": state.get("plan_attempts", 0) + 1,
+         "plan_status": "failed"
+      }   
+   
+   target_stats = {}
 
-    ])
-         
-    except Exception as e:
-        return {
-            "problems": [f"Analyst could not produce a plan: {e}"],
-            "plan_attempts": state.get("plan_attempts", 0) + 1,
-            "plan_status": "failed"
-        }   
-    target_stats = {}
+   if plan.task_type == "regression":
+      df = pd.read_csv(state["dataset_name"])
 
-    if plan.task_type == "regression":
-        df = pd.read_csv(state["dataset_name"])
+      if plan.target_column in df.columns:
+            target_stats = inspect_target(
+         df,
+         plan.target_column
+      )
+   return {
+      "plan": plan,
+      "plan_text": plan.model_dump_json(indent=2),
+      "dataset_details": str(details),
+      "target_stats": target_stats,
+      "project_plan": plan.model_dump_json(),
+      "llm_calls": state.get("llm_calls", 0) + 1,
+      "messages": [AIMessage(content="Analysis done")],
+      "dependencies": plan.dependencies
+   }
 
-        if plan.target_column in df.columns:
-             target_stats = inspect_target(
-            df,
-            plan.target_column
-        )
-    return {
-        "plan": plan,
-        "plan_text": plan.model_dump_json(indent=2),
-        "dataset_details": str(details),
-        "target_stats": target_stats,
-        "project_plan": plan.model_dump_json(),
-        "llm_calls": state.get("llm_calls", 0) + 1,
-        "messages": [AIMessage(content="Analysis done")],
-        "dependencies": plan.dependencies
-    }
-
-# Validates whether the target column specified by the user is present or not 
+# plan validation 
 def validate(df, plan: Plan) -> list[str]:
-    problems = []
-    if plan.target_column not in df.columns:
-        return [f"target '{plan.target_column}' is not a column"]
-    y = df[plan.target_column]
+   problems = []
+   if plan.target_column not in df.columns:
+      return [f"target '{plan.target_column}' is not a column"]
+   y = df[plan.target_column]
 
-    if y.isna().all():
-        problems.append("target is entirely missing")
+   if y.isna().all():
+      problems.append("target is entirely missing")
 
-    if plan.task_type == "classification":
-        counts = y.value_counts()
-        if y.nunique() > max(20, 0.05 * len(y)):
-            problems.append(f"target '{plan.target_column}' has {y.nunique()} unique values "
-                            f"for {len(y)} rows, so it looks continuous. Choose a categorical target.")
-        if counts.min() < 2:
-            problems.append("some classes have only 1 sample")
-    else:
-        if not pd.api.types.is_numeric_dtype(y):
-            problems.append("regression target is not numeric")
-    return problems
+   if plan.task_type == "classification":
+      counts = y.value_counts()
+      if y.nunique() > max(20, 0.05 * len(y)):
+         problems.append(f"target '{plan.target_column}' has {y.nunique()} unique values "
+                           f"for {len(y)} rows, so it looks continuous. Choose a categorical target.")
+      if counts.min() < 2:
+         problems.append("some classes have only 1 sample")
+   else:
+      if not pd.api.types.is_numeric_dtype(y):
+         problems.append("regression target is not numeric")
+   return problems
 
 def validator_node(state: MLProjectState):
-    plan = state.get("plan")
+   plan = state.get("plan")
+   if plan is None:
+      return {
+         "problems": state.get("problems") or ["No plan was produced."],
+         "plan_attempts": state.get("plan_attempts", 0) + 1,
+      }
 
-    if plan is None:
-        return {
-            "problems": state.get("problems") or ["No plan was produced."],
-            "plan_attempts": state.get("plan_attempts", 0) + 1,
-        }
+   df = pd.read_csv(state["dataset_name"])
+   req = plan.requested_target.strip()
+   if req and req not in df.columns:          
+      return {
+         "fatal_error": f"Target '{req}' is not in the dataset. Columns: {list(df.columns)}",
+         "problems": [],
+         "plan_attempts": state.get("plan_attempts", 0) + 1,
+      }
+   problems = validate(df, plan)
+   return {
+      "problems": problems,
+      "plan_attempts": state.get("plan_attempts", 0) + 1 if problems else 0,
+   }
 
-    df = pd.read_csv(state["dataset_name"])
-    req = plan.requested_target.strip()
-    if req and req not in df.columns:          
-        return {
-            "fatal_error": f"Target '{req}' is not in the dataset. Columns: {list(df.columns)}",
-            "problems": [],
-            "plan_attempts": state.get("plan_attempts", 0) + 1,
-        }
-    problems = validate(df, plan)
-    return {
-        "problems": problems,
-        "plan_attempts": state.get("plan_attempts", 0) + 1 if problems else 0,
-    }
-
-# Used to creates requirement file which is given by the analyst node and becomes input for this node
+# dependency
 def requirements(state:MLProjectState):
-    lib_needed = state['dependencies']
-    with open("requirements.txt", "w") as f:
-        for item in lib_needed:
-            item = (
-                item.strip()
-                .replace("\u2013", "-")
-                .replace("\u2014", "-")
-                .replace("\u2011", "-")
-                .replace("\u2010", "-")
-                .replace("\u2212", "-")
-            )
+   lib_needed = state['dependencies']
+   with open("generated_requirements.txt", "w") as f:
+      for item in lib_needed:
+         item = (
+               item.strip()
+               .replace("\u2013", "-")
+               .replace("\u2014", "-")
+               .replace("\u2011", "-")
+               .replace("\u2010", "-")
+               .replace("\u2212", "-")
+         )
 
-            f.write(item + "\n")
-    return{
-        "requirements_needed": "requirements.txt"
-    }
+         f.write(item + "\n")
+   return{
+      "requirements_needed": "generated_requirements.txt"
+   }
 
 def install_dependencies(state: MLProjectState):
-    remaining = get_remaining_time(state)
+   remaining = get_remaining_time(state)
 
-    if remaining <= 0:
-        return {
-            "dependency_status": "failed",
-            "dependency_logs": "Overall workflow time budget exhausted"
-        }
-    timeout=min(300,remaining)
+   if remaining <= 0:
+      return {
+         "dependency_status": "failed",
+         "dependency_logs": "Overall workflow time budget exhausted"
+      }
+   timeout=min(300,remaining)
 
-    try:
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pip",
-                "install",
-                "-r",
-                "requirements.txt"
-            ],
-            capture_output=True,
-            text=True,
-            timeout=timeout
-        )
-        if result.returncode != 0:
-            return {
-                "dependency_status": "failed",
-                "dependency_logs": result.stderr
-            }
-        
-        return {
-                "dependency_status": "success",
-                "dependency_logs": result.stdout,
-                "messages": [AIMessage(content="Dependencies installed successfully")
-                             ]
-                        }
-    except subprocess.TimeoutExpired:
-        return{
-            "dependency_status": "failed",
-            "dependency_logs": (
-            "Dependency installation timed out after 300 seconds. "
-            "Check the internet connection and package availability "
-            "before increasing the timeout."
-        )
-        }
-    except OSError as e:
-        return {
-            "dependency_status": "failed",
-            "dependency_logs": str(e)
-        }
+   try:
+      result = subprocess.run(
+         [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-r",
+            state["requirements_needed"]
+         ],
+         capture_output=True,
+         text=True,
+         timeout=timeout
+      )
+      if result.returncode != 0:
+         return {
+               "dependency_status": "failed",
+               "dependency_logs": result.stderr
+         }
+      
+      return {
+               "dependency_status": "success",
+               "dependency_logs": result.stdout,
+               "messages": [AIMessage(content="Dependencies installed successfully")
+                           ]
+                     }
+   except subprocess.TimeoutExpired:
+      return{
+         "dependency_status": "failed",
+         "dependency_logs": (
+         "Dependency installation timed out after 300 seconds. "
+         "Check the internet connection and package availability "
+         "before increasing the timeout."
+      )
+      }
+   except OSError as e:
+      return {
+         "dependency_status": "failed",
+         "dependency_logs": str(e)
+      }
 
-# Coding Node -> The node which does all the coding work, from importing libraries till writing the evalution metrics
+# coding node
 def coding_node(state: MLProjectState):
 
-    query = state["plan_text"]
-    dataset = state["dataset_name"]
-    prompt = f"ML plan: {state['plan_text']}\nDataset path: {state['dataset_name']}"
-    if state.get("retry_feedback"):
-        prompt += (
-            f"\n\nIMPORTANT: this is a retry.\n{state['retry_feedback']}\n\n"
-            f"Previous script:\n{state.get('generated_code', '')}\n\n"
-            "Fix the underlying issue. Do not repeat the same mistake. "
-            "Return the full corrected script."
-        )
-    response = llm.invoke([
-        SystemMessage(content=(
+   query = state["plan_text"]
+   dataset = state["dataset_name"]
+   prompt = f"ML plan: {state['plan_text']}\nDataset path: {state['dataset_name']}"
+   if state.get("retry_feedback"):
+      prompt += (
+         f"\n\nIMPORTANT: this is a retry.\n{state['retry_feedback']}\n\n"
+         f"Previous script:\n{state.get('generated_code', '')}\n\n"
+         "Fix the underlying issue. Do not repeat the same mistake. "
+         "Return the full corrected script."
+      )
+   response = llm.invoke([
+      SystemMessage(content=(
 
-                """You are an expert ML engineer. Write ONE complete Python script.
+               """You are an expert ML engineer. Write ONE complete Python script.
 
-                Give the code which executes, loads the CSV, preprocesses it, splits train/validation, trains the models in the plan, evaluates with the plan's metric, and makes sure to use the updated metrics.
+               Give the code which executes, loads the CSV, preprocesses it, splits train/validation, trains the models in the plan, evaluates with the plan's metric, and makes sure to use the updated metrics.
 
-                **Evaluation rules (follow exactly):**
+               **Evaluation rules (follow exactly):**
 
-                - If the task is classification: report accuracy, f1 (weighted), and a confusion matrix. Add roc_auc only if the target is binary. Never compute mse, rmse, mae or r2.
-                - If the task is regression: report r2, rmse and mae. Compute rmse with sklearn.metrics.root_mean_squared_error. If the installed scikit-learn version does not provide this function, use a NumPy-based compatibility fallback to calculate RMSE. Never use accuracy or a confusion matrix.
-                - Save only ONE main score per model to results.json, as a number where higher is better: accuracy for classification, r2 for regression.
-                - Save results.json as {"ModelName": score}, one entry per model. Never use a metric name as a key.
-                - When using OneHotEncoder:
-                        1. Always use sparse_output=False.
-                        2. Never use the deprecated sparse argument.
-                        3. Use handle_unknown="ignore".
-                        4. Use min_frequency to group rare categories.
-                        5. Consider min_frequency=20 as a starting point,
-                           but adjust it according to the dataset size and
-                           categorical feature distribution.
-                - Every score must be measured the same way: 5-fold cross-validated main score on the training data. Use accuracy for classification and r2 for regression. Report the held-out test score of the final best model separately in the printed output.
-                - THIS IS MANDATORY! Use random_state=42 for the split and if 'random_state' is in the models parameter then used it there too. Use cross-validation to compute the score for each model.
-                - For classification, use StratifiedKFold with shuffle=True and random_state=42. For regression, use KFold with shuffle=True and random_state=42.
-                - Ensure the number of CV folds is valid for the training data. For classification, the number of folds must not exceed the number of samples in the smallest class. For regression, ensure each validation fold has enough samples for the R2 calculation. Use fewer folds only when 5-fold CV is not statistically possible, and clearly report the reason. Never allow an invalid CV configuration to silently fail.
-                - Ensure all CV scores are computed using only the training partition, not the held-out test data.
-                - The results.json main score must be the mean cross-validation score, not the held-out test score. Print held-out test metrics separately.
-                - Importing evaluate_models is not sufficient.
-                - You MUST call evaluate_models() after model training.
-                - Pass all successful candidate pipelines to this function.
-                - Never replace this function with manually written test evaluation.
-                Put only raw Python in the code field and don't add any text like ```python. Just pure Python code.
+               - If the task is classification: report accuracy, f1 (weighted), and a confusion matrix. Add roc_auc only if the target is binary. Never compute mse, rmse, mae or r2.
+               - If the task is regression: report r2, rmse and mae. Compute rmse with sklearn.metrics.root_mean_squared_error. If the installed scikit-learn version does not provide this function, use a NumPy-based compatibility fallback to calculate RMSE. Never use accuracy or a confusion matrix.
+               - Save only ONE main score per model to results.json, as a number where higher is better: accuracy for classification, r2 for regression.
+               - Save results.json as {"ModelName": score}, one entry per model. Never use a metric name as a key.
+               - When using OneHotEncoder:
+                     1. Always use sparse_output=False.
+                     2. Never use the deprecated sparse argument.
+                     3. Use handle_unknown="ignore".
+                     4. Use min_frequency to group rare categories.
+                     5. Consider min_frequency=20 as a starting point,
+                        but adjust it according to the dataset size and
+                        categorical feature distribution.
+               - Every score must be measured the same way: 5-fold cross-validated main score on the training data. Use accuracy for classification and r2 for regression. Report held-out test metrics for every successfully evaluated candidate through evaluate_models().
+               Use consistent model names in results.json and in the
+               dictionary passed to evaluate_models().
+               Never use test metrics for model selection.
+               - THIS IS MANDATORY! Use random_state=42 for the split and if 'random_state' is in the models parameter then used it there too. Use cross-validation to compute the score for each model.
+               - For classification, use StratifiedKFold with shuffle=True and random_state=42. For regression, use KFold with shuffle=True and random_state=42.
+               - Ensure the number of CV folds is valid for the training data. For classification, the number of folds must not exceed the number of samples in the smallest class. For regression, ensure each validation fold has enough samples for the R2 calculation. Use fewer folds only when 5-fold CV is not statistically possible, and clearly report the reason. Never allow an invalid CV configuration to silently fail.
+               - Ensure all CV scores are computed using only the training partition, not the held-out test data.
+               - The results.json main score must be the mean cross-validation score, not the held-out test score. Print held-out test metrics separately.
+               - Importing evaluate_models is not sufficient.
+               - You MUST call evaluate_models() after model training.
+               - Pass all successful candidate pipelines to this function.
+               - Never replace this function with manually written test evaluation.
+               Put only raw Python in the code field and don't add any text like ```python. Just pure Python code.
 
-                Before generating code, verify that every column reference belongs to the DataFrame being accessed. Remember that after separating features and target, the target column is no longer part of X. Use the original DataFrame or the separate target variable when performing target-based calculations.
+               Before generating code, verify that every column reference belongs to the DataFrame being accessed. Remember that after separating features and target, the target column is no longer part of X. Use the original DataFrame or the separate target variable when performing target-based calculations.
 
-                **When generating preprocessing code:**
+               **EXPLORATORY DATA ANALYSIS:**
+               - Generate a minimal EDA visualization if matplotlib
+               is listed in the plan's dependencies.
+               - Use matplotlib's non-interactive Agg backend.
+               - Save the visualization as eda.png using plt.savefig().
+               - Close the figure after saving it.
+               - Never call plt.show().
+               - EDA must not influence model selection using held-out
+               test data.
 
-                1. Never assume that all columns not explicitly listed as categorical are numeric.
-                2. Identify categorical columns dynamically using pandas select_dtypes.
-                3. Identify numerical columns dynamically using pandas select_dtypes.
-                4. Never apply StandardScaler to string columns.
-                5. Identify high-cardinality categorical features and identifier-like or free-text columns.
+               **When generating preprocessing code:**
 
-                - Use unique-value counts and cardinality ratios (unique values / total rows) to identify them.
-                - Do not automatically one-hot encode such columns.
-                - Drop columns that are primarily identifiers or have little meaningful predictive information.
-                - If a high-cardinality feature contains useful information, choose an appropriate encoding strategy and justify the choice.
-                - Do not drop potentially useful features solely because they have many unique values.
-                - Make cardinality-based decisions using the training data rather than fitting preprocessing decisions using the held-out test data.
+               1. Never assume that all columns not explicitly listed as categorical are numeric.
+               2. Identify categorical columns dynamically using pandas select_dtypes.
+               3. Identify numerical columns dynamically using pandas select_dtypes.
+               4. Never apply StandardScaler to string columns.
+               5. Identify high-cardinality categorical features and identifier-like or free-text columns.
 
-                6. Use ColumnTransformer to apply the appropriate transformations to each feature type.
-                7. Ensure all columns passed to the preprocessing pipeline are handled appropriately.
-                8. Use exactly the plan's target_column as y. For classification, only pass stratify=y to train_test_split if every class has at least 2 samples and the resulting split can accommodate every class; otherwise omit stratify.
-                9. Handle datetime and boolean columns explicitly. Do not silently pass unsupported column types into StandardScaler or OneHotEncoder.
-                10. Ensure that preprocessing is fitted only on training data through the pipeline, preventing data leakage.
-                11. All regression metrics, including cross-validation and held-out test metrics, must use the original target scale.
-                12. If target transformation is justified by the plan, prefer TransformedTargetRegressor to ensure predictions are automatically inverse-transformed.
-                13. Never compare tranformed predictions against untransformed target values.
-                
-                **PERFORMANCE RULES:**
-                - Use n_jobs=-1 only for APIs that support it.
-                - Avoid nested parallelism between cross-validation,
-                  hyperparameter search and model training.
-                - Use min_frequency to group rare categorical values.
-                  Adjust the threshold according to dataset size.
-                - For forest regressors, consider max_features=0.7
-                  as a starting configuration.
-                - Pass random_state=42 only to estimators that support it.
-                - Avoid unnecessarily large hyperparameter search spaces.
+               - Use unique-value counts and cardinality ratios (unique values / total rows) to identify them.
+               - Do not automatically one-hot encode such columns.
+               - Drop columns that are primarily identifiers or have little meaningful predictive information.
+               - If a high-cardinality feature contains useful information, choose an appropriate encoding strategy and justify the choice.
+               - Do not drop potentially useful features solely because they have many unique values.
+               - Make cardinality-based decisions using the training data rather than fitting preprocessing decisions using the held-out test data.
 
-                **PIPELINE STRUCTURE AND SAMPLING RULES (VERY IMPORTANT):**
+               6. Use ColumnTransformer to apply the appropriate transformations to each feature type.
+               7. Ensure all columns passed to the preprocessing pipeline are handled appropriately.
+               8. Use exactly the plan's target_column as y. For classification, only pass stratify=y to train_test_split if every class has at least 2 samples and the resulting split can accommodate every class; otherwise omit stratify.
+               9. Handle datetime and boolean columns explicitly. Do not silently pass unsupported column types into StandardScaler or OneHotEncoder.
+               10. Ensure that preprocessing is fitted only on training data through the pipeline, preventing data leakage.
+               11. All regression metrics, including cross-validation and held-out test metrics, must use the original target scale.
+               12. If target transformation is justified by the plan, prefer TransformedTargetRegressor to ensure predictions are automatically inverse-transformed.
+               13. Never compare tranformed predictions against untransformed target values.
+               
+               **PERFORMANCE RULES:**
+               - Use n_jobs=-1 only for APIs that support it.
+               - Avoid nested parallelism between cross-validation,
+               hyperparameter search and model training.
+               - Use min_frequency to group rare categorical values.
+               Adjust the threshold according to dataset size.
+               - For forest regressors, consider max_features=0.7
+               as a starting configuration.
+               - Pass random_state=42 only to estimators that support it.
+               - Avoid unnecessarily large hyperparameter search spaces.
 
-                1. If the ML plan requires sampling techniques such as SMOTE, SMOTENC, RandomUnderSampler or RandomOverSampler, use imblearn.pipeline.Pipeline.
-                2. If no sampling technique is required, a normal sklearn.pipeline.Pipeline is acceptable.
-                3. When using imblearn.pipeline.Pipeline, NEVER place another sklearn.pipeline.Pipeline or imblearn.pipeline.Pipeline directly as an intermediate step in its steps list.
-                4. This restriction applies to direct intermediate steps only. It does NOT prohibit using sklearn.pipeline.Pipeline objects inside a ColumnTransformer. Numerical and categorical preprocessing pipelines inside a ColumnTransformer are valid.
-                5. Prefer the following structure when sampling is required:
+               **PIPELINE STRUCTURE AND SAMPLING RULES (VERY IMPORTANT):**
 
-                - A ColumnTransformer as the preprocessing step.
-                - A sampler as a separate step after preprocessing.
-                - The final machine learning estimator as the last step.
+               1. If the ML plan requires sampling techniques such as SMOTE, SMOTENC, RandomUnderSampler or RandomOverSampler, use imblearn.pipeline.Pipeline.
+               2. If no sampling technique is required, a normal sklearn.pipeline.Pipeline is acceptable.
+               3. When using imblearn.pipeline.Pipeline, NEVER place another sklearn.pipeline.Pipeline or imblearn.pipeline.Pipeline directly as an intermediate step in its steps list.
+               4. This restriction applies to direct intermediate steps only. It does NOT prohibit using sklearn.pipeline.Pipeline objects inside a ColumnTransformer. Numerical and categorical preprocessing pipelines inside a ColumnTransformer are valid.
+               5. Prefer the following structure when sampling is required:
 
-                6. Example of the expected structure:
+               - A ColumnTransformer as the preprocessing step.
+               - A sampler as a separate step after preprocessing.
+               - The final machine learning estimator as the last step.
 
-                preprocessor = ColumnTransformer([...])
+               6. Example of the expected structure:
 
-                pipeline = ImbPipeline([
-                    ("preprocessor", preprocessor),
-                    ("sampler", SMOTE(random_state=42)),
-                    ("model", estimator)
-                ])
+               preprocessor = ColumnTransformer([...])
 
-                7. Do not put a sampler inside a normal sklearn Pipeline or directly inside a ColumnTransformer. Samplers must use the appropriate imblearn pipeline mechanism.
-                8. Ensure that all intermediate steps in an imblearn Pipeline implement the appropriate transformation or sampling interface. Do not use a Pipeline object as a direct intermediate step.
-                9. Ensure the last step is a valid estimator implementing fit and predict.
-                10. Do not perform SMOTE, oversampling or undersampling before train_test_split.
-                11. Do not manually resample the complete training dataset before cross-validation. The sampler must execute inside the pipeline so that resampling happens independently within each CV training fold.
-                12. Check whether the selected sampler is feasible for the available class distribution. For example, SMOTE requires sufficient minority-class samples for its k_neighbors setting. Adjust the sampler parameters when possible or choose an appropriate alternative when SMOTE cannot be applied.
-                13. If a sampler is used, ensure that the preprocessing representation is compatible with that sampler.
-                14. Use the complete pipeline as the estimator passed to cross-validation, GridSearchCV or RandomizedSearchCV.
-                15. Ensure hyperparameter names match the actual pipeline step names, using the correct double-underscore notation, such as model__n_estimators.
-                16. Do not create unnecessary nested pipelines. Prefer a ColumnTransformer for combining multiple preprocessing operations.
-                
-                **MODEL TRAINING AND HYPERPARAMETER SEARCH:**
+               pipeline = ImbPipeline([
+                  ("preprocessor", preprocessor),
+                  ("sampler", SMOTE(random_state=42)),
+                  ("model", estimator)
+               ])
 
-                1. Train every model specified in the ML plan.
-                2. Use separate pipeline instances for different models.
-                3. Ensure all models are evaluated using the same CV strategy and scoring metric.
-                4. Ensure the estimator passed to GridSearchCV or RandomizedSearchCV is the complete preprocessing, sampling and model pipeline.
-                5. Ensure all parameter grid keys correspond to actual named pipeline steps and estimator parameters.
-                6. During debugging, use error_score='raise' in hyperparameter search so that the actual underlying exception is exposed instead of hiding it behind multiple failed-fit warnings.
-                7. Do not silently discard models when they fail. Report the model name and the underlying reason for failure.
-                8. never mix transformed and original units in metrics
-                9. The speed rules: n_jobs=-1, min_frequency for one-hot (a starting value of 20), and a fraction of features per split for forest regressors.
-                
-                **VALIDATION BEFORE RETURNING THE CODE:**
+               7. Do not put a sampler inside a normal sklearn Pipeline or directly inside a ColumnTransformer. Samplers must use the appropriate imblearn pipeline mechanism.
+               8. Ensure that all intermediate steps in an imblearn Pipeline implement the appropriate transformation or sampling interface. Do not use a Pipeline object as a direct intermediate step.
+               9. Ensure the last step is a valid estimator implementing fit and predict.
+               10. Do not perform SMOTE, oversampling or undersampling before train_test_split.
+               11. Do not manually resample the complete training dataset before cross-validation. The sampler must execute inside the pipeline so that resampling happens independently within each CV training fold.
+               12. Check whether the selected sampler is feasible for the available class distribution. For example, SMOTE requires sufficient minority-class samples for its k_neighbors setting. Adjust the sampler parameters when possible or choose an appropriate alternative when SMOTE cannot be applied.
+               13. If a sampler is used, ensure that the preprocessing representation is compatible with that sampler.
+               14. Use the complete pipeline as the estimator passed to cross-validation, GridSearchCV or RandomizedSearchCV.
+               15. Ensure hyperparameter names match the actual pipeline step names, using the correct double-underscore notation, such as model__n_estimators.
+               16. Do not create unnecessary nested pipelines. Prefer a ColumnTransformer for combining multiple preprocessing operations.
+               
+               **MODEL TRAINING AND HYPERPARAMETER SEARCH:**
 
-                Before generating the final script, verify:
+               1. Train every model specified in the ML plan.
+               2. Use separate pipeline instances for different models.
+               3. Ensure all models are evaluated using the same CV strategy and scoring metric.
+               4. Ensure the estimator passed to GridSearchCV or RandomizedSearchCV is the complete preprocessing, sampling and model pipeline.
+               5. Ensure all parameter grid keys correspond to actual named pipeline steps and estimator parameters.
+               6. During debugging, use error_score='raise' in hyperparameter search so that the actual underlying exception is exposed instead of hiding it behind multiple failed-fit warnings.
+               7. Do not silently discard models when they fail. Report the model name and the underlying reason for failure.
 
-                - All imports are correct.
-                - All referenced variables are defined before use.
-                - Every DataFrame column reference is valid.
-                - The target column exists in the original DataFrame.
-                - The target is separated from X correctly.
-                - Pipeline steps are valid.
-                - Verify that evaluate_models() is both imported and called.
-                - No nested Pipeline is used as a direct intermediate step inside imblearn.Pipeline.
-                - ColumnTransformer correctly handles numerical, categorical and other supported feature types.
-                - The sampler is placed after preprocessing and before the estimator.
-                - No data leakage occurs during splitting, preprocessing, sampling or cross-validation.
-                - Hyperparameter names in RandomizedSearchCV or GridSearchCV match the actual pipeline step names.
-                - The scoring metric is appropriate for the classification or regression task.
-                - The pipeline can be cloned by scikit-learn.
-                - The code is compatible with the installed library versions.
-                - results.json contains only the intended main score per model.
-                - The generated script is complete and executable.
-                - never mix transformed and original units in metrics
-                If any configuration is invalid, fix it before returning the code rather than silently generating potentially failing code.
-              
-                **EXTERNAL EVALUATION MODULE:**
+               **VALIDATION BEFORE RETURNING THE CODE:**
 
-                - A local tools.py module already exists.
-                - Import evaluate_models using:
-                    from tools import evaluate_models
-                - Function signature:
-                evaluate_models(pipelines, X_train, y_train,
-                                X_test, y_test, task_type)
-                - Pass a dictionary of model names and complete pipelines.
-                - Use tuned pipelines when hyperparameter tuning is performed.
-                - Evaluate all successful candidate models during final evaluation.
-                - Do not regenerate or duplicate the evaluation function.
-                - Do not add evaluation to requirements.txt.
-                - Keep results.json restricted to mean CV scores.
-                - Never use test metrics for model selection or improvement.
-                - Calling evaluate_models() is MANDATORY, not optional.
-                - Importing the function without calling it is invalid.
-                - Call evaluate_models() exactly once after completing
-                cross-validation and model selection.
-                - Pass all successfully evaluated candidate pipelines.
-                - Do not manually implement held-out test evaluation.
-                - Do not duplicate the metrics printed by evaluate_models().
-                - Never use the returned test metrics for model selection
-                or improvement decisions.
-                **LIBRARY COMPATIBILITY:**
+               Before generating the final script, verify:
 
-                1. Generate code compatible with the installed versions of pandas, scikit-learn, imbalanced-learn and other libraries.
-                2. Detect installed API support where necessary instead of assuming the latest version.
-                3. Do not use deprecated or removed parameters.
-                4. OneHotEncoder: always use sparse_output=False. NEVER use the argument 'sparse', it was removed from scikit-learn.
-                5. For RMSE, use sklearn.metrics.root_mean_squared_error when available and a NumPy-based compatibility fallback otherwise.
-                6. Do not assume that the latest library versions are installed.
-                7. Ensure imbalanced-learn and scikit-learn are installed in compatible versions if the plan requires imbalanced-learn. Do not silently change the environment or fabricate compatibility.
-                8. Import only from:
-                    - Python standard library
-                    - pandas
-                    - numpy
-                    - scikit-learn
-                    - Additional dependencies explicitly listed in the 'ML Plan'.
-                    - The existing local evaluation.py module
-                    Never introduce an external dependency that is not listed in the plan.
-                Return the complete corrected Python script, with no markdown fences or explanations."""
+               - All imports are correct.
+               - All referenced variables are defined before use.
+               - Every DataFrame column reference is valid.
+               - The target column exists in the original DataFrame.
+               - The target is separated from X correctly.
+               - Pipeline steps are valid.
+               - Verify that evaluate_models() is both imported and called.
+               - No nested Pipeline is used as a direct intermediate step inside imblearn.Pipeline.
+               - ColumnTransformer correctly handles numerical, categorical and other supported feature types.
+               - The sampler is placed after preprocessing and before the estimator.
+               - No data leakage occurs during splitting, preprocessing, sampling or cross-validation.
+               - Hyperparameter names in RandomizedSearchCV or GridSearchCV match the actual pipeline step names.
+               - The scoring metric is appropriate for the classification or regression task.
+               - The pipeline can be cloned by scikit-learn.
+               - The code is compatible with the installed library versions.
+               - results.json contains only the intended main score per model.
+               - The generated script is complete and executable.
+               - never mix transformed and original units in metrics
+               If any configuration is invalid, fix it before returning the code rather than silently generating potentially failing code.
+            
+               **EXTERNAL EVALUATION MODULE:**
 
-        )),
+               - A local tools.py module already exists.
+               - Import evaluate_models using:
+                  from tools import evaluate_models
+               - Function signature:
+               evaluate_models(pipelines, X_train, y_train,
+                              X_test, y_test, task_type)
+               - Pass a dictionary of model names and complete pipelines.
+               - Use tuned pipelines when hyperparameter tuning is performed.
+               - Evaluate all successful candidate models during final evaluation.
+               - Do not regenerate or duplicate the evaluation function.
+               - Do not include local modules such as tools.py in the generated dependency list.
+               - Keep results.json restricted to mean CV scores.
+               - Never use test metrics for model selection or improvement.
+               - Calling evaluate_models() is MANDATORY, not optional.
+               - Importing the function without calling it is invalid.
+               - Call evaluate_models() exactly once after completing
+               cross-validation and model selection.
+               - Pass all successfully evaluated candidate pipelines.
+               - Do not manually implement held-out test evaluation.
+               - Do not duplicate the metrics printed by evaluate_models().
+               - Never use the returned test metrics for model selection
+               or improvement decisions.
 
-        HumanMessage(content=prompt)
-    ])
+               **LIBRARY COMPATIBILITY:**
 
-    return {
-        "generated_code": response.content,
-        "messages": [response],
-        "llm_calls": state.get("llm_calls",0) + 1,
-        # "iteration": state.get("retry_count",0) +1,
-    }
-# Saving the code in a file
+               1. Generate code compatible with the installed versions of pandas, scikit-learn, imbalanced-learn and other libraries.
+               2. Detect installed API support where necessary instead of assuming the latest version.
+               3. Do not use deprecated or removed parameters.
+               4. OneHotEncoder: always use sparse_output=False. NEVER use the argument 'sparse', it was removed from scikit-learn.
+               5. For RMSE, use sklearn.metrics.root_mean_squared_error when available and a NumPy-based compatibility fallback otherwise.
+               6. Do not assume that the latest library versions are installed.
+               7. Ensure imbalanced-learn and scikit-learn are installed in compatible versions if the plan requires imbalanced-learn. Do not silently change the environment or fabricate compatibility.
+               8. Import only from:
+                  - Python standard library
+                  - pandas
+                  - numpy
+                  - scikit-learn
+                  - Additional dependencies explicitly listed in the 'ML Plan'.
+                  - The existing local tools.py module for evaluate_models().
+                  Never introduce an external dependency that is not listed in the plan.
+               Return the complete corrected Python script, with no markdown fences or explanations."""
+
+      )),
+
+      HumanMessage(content=prompt)
+   ])
+
+   return {
+      "generated_code": response.content,
+      "messages": [response],
+      "llm_calls": state.get("llm_calls",0) + 1,
+   }
+
+# save code 
 def save_gen_code(state: MLProjectState):
-    raw_output = state['generated_code']
-    best_score = state["best_score"]
+   raw_output = state['generated_code']
+   if 'code:="' in raw_output:
+      code = raw_output.split('code:="', 1)[1].rsplit('"', 1)[0]
+   else:
+      code = raw_output
+   with open("model.py", 'w', encoding="utf-8") as f:
+      f.write(code.strip())
 
-    if 'code:="' in raw_output:
-        code = raw_output.split('code:="', 1)[1].rsplit('"', 1)[0]
-    else:
-        code = raw_output
-    with open("model.py", 'w', encoding="utf-8") as f:
-        f.write(code.strip())
-
-    return {
-        "saved_code": "model.py",
-        "messages": [AIMessage(content="Saved code to model.py")]
-    }
+   return {
+      "saved_code": "model.py",
+      "messages": [AIMessage(content="Saved code to model.py")]
+   }
 
 def get_remaining_time(state: MLProjectState) -> float:
-    elapsed = time.monotonic() - state["started_at"]
-    return max(0, state["max_runtime"] - elapsed)
+   elapsed = time.monotonic() - state["started_at"]
+   return max(0, state["max_runtime"] - elapsed)
 
-# Executor Node -> The node which executes the saved model file using subprocess and sys modules
+# executor node
 def executor_node(state: MLProjectState):
-    if state.get("dependency_status") == "failed":
-        return {
-        "execution_status": "failed",
-        "execution_logs": "",
-        "evaluation_result": (
+   for file in ("results.json", "test_results.json", "eda.png"):
+        Path(file).unlink(missing_ok=True)
+
+   if state.get("dependency_status") == "failed":
+      return {
+      "execution_status": "failed",
+      "execution_logs": "",
+      "evaluation_result": (
             "Dependency installation failed:\n"
             + state.get("dependency_logs", "")
-        )
-    }
-    errors = ""
-    logs = ""
-    returncode = 1
-    for file in ("results.json", "test_results.json"):
-        if os.path.exists(file): 
-            os.remove(file)
-    remaining = get_remaining_time(state)
+      )
+   }
+   errors = ""
+   logs = ""
+   returncode = 1
+   remaining = get_remaining_time(state)
+   if remaining <=0:
+      return{
+         "execution_status": "failed",
+         "execution_logs": "",
+         "evaluation_result": "Overall workflow time budget exhausted"
+      }
+   timeout = min(state.get("execution_timeout", 300),remaining)
+   try:
+      result = subprocess.run([sys.executable, "model.py"],
+                              capture_output=True, text=True, timeout=timeout)
+      status = "success" if result.returncode == 0 else "failed"
+      logs, errors, returncode = result.stdout, result.stderr, result.returncode
+   except subprocess.TimeoutExpired:
+      status = "failed"
+      errors = f"Script timed out after {timeout:.1f} seconds"
 
-    if remaining <=0:
-        return{
-            "execution_status": "failed",
-            "execution_logs": "",
-            "evaluation_result": "Overall workflow time budget exhausted"
-        }
-    timeout = min(state.get("execution_timeout", 300),remaining)
-    try:
-        result = subprocess.run([sys.executable, "model.py"],
-                                capture_output=True, text=True, timeout=timeout)
-        status = "success" if result.returncode == 0 else "failed"
-        logs, errors, returncode = result.stdout, result.stderr, result.returncode
-    except subprocess.TimeoutExpired:
-        status = "failed"
-        logs = f"Script timed out after {timeout} seconds"
+   except OSError as e:
+      status = "failed"
+      errors = str(e)
 
-    with open("output.txt", "w", encoding="utf-8") as f:
-        f.write("MODEL OUTPUT:\n" + logs + "\n\nWARNINGS / ERRORS:\n" + errors)
+   with open("output.txt", "w", encoding="utf-8") as f:
+      f.write("Model Output:\n" + logs + "\n\nWarnings / Errors:\n" + errors)
 
-    update = {
-        "execution_status": status,
-        "execution_logs": logs,
-        "evaluation_result": errors if returncode != 0 else "",
-        "messages": [AIMessage(content="Code executed")],
-    }
+   update = {
+      "execution_status": status,
+      "execution_logs": logs,
+      "evaluation_result": errors if returncode != 0 else "",
+      "messages": [AIMessage(content="Code executed")],
+   }
 
-    if status == "success":
-        try:
-            with open("results.json") as f:
-                scores = json.load(f)
-            if not isinstance(scores, dict) or not scores:
-                raise ValueError("results.json must contain model scores")
+   if status == "success":
+      try:
+         with open("results.json") as f:
+               scores = json.load(f)
+         if not isinstance(scores, dict) or not scores:
+            raise ValueError("results.json must contain model scores")
 
-            for model, score in scores.items():
-                if (
-                    isinstance(score, bool)
-                    or not isinstance(score, (int, float))
-                    or not math.isfinite(score)
-                ):
-                    raise ValueError(f"Invalid score for {model}: {score}")
-            try:
-                with open("test_results.json", encoding="utf-8") as f:
-                    test_results = json.load(f)
+         for model, score in scores.items():
+            if (
+               isinstance(score, bool)
+               or not isinstance(score, (int, float))
+               or not math.isfinite(score)
+            ):
+               raise ValueError(f"Invalid score for {model}: {score}")
+         try:
+            with open("test_results.json", encoding="utf-8") as f:
+               test_results = json.load(f)
 
-                if not isinstance(test_results, dict):
-                    test_results = {}
+            if not isinstance(test_results, dict):
+               test_results = {}
 
-            except (FileNotFoundError, json.JSONDecodeError):
-                test_results = {}
-            best_model_name = max(scores, key=scores.get)
-            new_score = scores[best_model_name]
-            prev_best = state.get("best_score", float("-inf"))
-            if new_score > prev_best:
-                shutil.copy("model.py", "best_model.py")   
+         except (FileNotFoundError, json.JSONDecodeError):
+               test_results = {}
+         best_model_name = max(scores, key=scores.get)
+         new_score = scores[best_model_name]
+         prev_best = state.get("best_score", float("-inf"))
 
-                update['best_plan'] = state['plan']
-                update['best_model_name'] = best_model_name        
-                update["best_test_results"] = test_results.get(
-        best_model_name, {}
-    )    
-            update["best_score"] = max(prev_best, new_score)
-            update["history"] = [{
-                                "models": list(scores.keys()),
-                                "scores": scores,
-                                "feedback_used": state.get("last_improve_feedback", "")
-                            }]
+         if new_score > prev_best:
+            shutil.copy("model.py", "best_model.py")   
+            shutil.copy("model.py", "best_model.py")
+            shutil.copy("output.txt", "best_output.txt")
+            shutil.copy(state["requirements_needed"], "requirements.txt")
+            if Path("eda.png").is_file():
+                shutil.copy("eda.png", "final_eda.png")
+            else:
+                Path("final_eda.png").unlink(missing_ok=True)
+            update['best_plan'] = state['plan']
+            update['best_model_name'] = best_model_name        
+            metrics = test_results.get(best_model_name, {})
+            update["best_test_results"] = metrics if isinstance(metrics, dict) else {}
+         update["best_score"] = max(prev_best, new_score)
+         update["history"] = [{
+                     "models": list(scores.keys()),
+                     "scores": scores,
+                     "feedback_used": state.get("last_improve_feedback", "")
+                     }]
   
-        except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
+      except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
             update["execution_status"] = "failed"
             update["evaluation_result"] = (
                 "Script ran but did not write a valid results.json "
                 "with a numeric score per model."
             )
 
-    return update
+   return update
 
-# Scoring -> based on the scores this will route back to either diagnose, finalize or improve node
+# score router
 def score_router(state: MLProjectState):
-    elapsed = time.monotonic() - state['started_at']
     if get_remaining_time(state) <= 0:
         print("Maximum workflow runtime reached.")
         return END
@@ -848,7 +871,7 @@ def finalize_node(state:MLProjectState):
                                 capture_output=True,
                                 text = True, 
                                 timeout=timeout)
-        status = 'succes' if result.returncode == 0 else "failed"
+        status = 'success' if result.returncode == 0 else "failed"
         with open("final_output.txt", "w", encoding='utf-8') as f:
             f.write(
                 "Final output from the best model:\n" + result.stdout + "\n" + result.stderr)
@@ -932,8 +955,10 @@ def outlier_check_node(state:MLProjectState):
     
     cleaned_df = df[~mask]
     path = Path(state['dataset_name'])
-    cleaned_path = path.with_name(f"Cleaned_{path.name}")
+    output_dir = Path(state['output_dir'])
+    output_dir.mkdir(parents=True, exist_ok=True)
 
+    cleaned_path = output_dir / f"cleaned_{path.name}"
     cleaned_df.to_csv(cleaned_path, index=False)
 
     return {
@@ -945,6 +970,22 @@ def outlier_check_node(state:MLProjectState):
             f"using {multiplier} IQR"
         )
         }
+def cleanup_artifact():
+    files =[
+        'results.json',
+        'test_results.json',
+        'eda.png',
+        'best_model.py',
+        'model.py',
+        'output.txt',
+        'final_output.txt',
+        'generated_requirements.txt'
+    ]
+    for file in files:
+        path = Path(file)
+
+        if path.is_file():
+            path.unlink()
 
 
 workflow = StateGraph(MLProjectState)
@@ -1015,10 +1056,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not Path(args.dataset_name).is_file():
         parser.error(f"dataset not found: {args.dataset_name}")
+    cleanup_artifact()
     initial_state = {
     "started_at": time.monotonic(),
     "max_runtime": args.max_runtime,
     "user_query": args.user_query,
+    "output_dir": args.out,
     "dataset_name": args.dataset_name,
     "execution_timeout": args.timeout,
     "dataset_details": "",
@@ -1130,17 +1173,18 @@ if __name__ == "__main__":
     f"- Dataset: {args.dataset_name}",
     f"- Fatal error: {error}",
     f"- Plan (target / task / metric): {plan_line}",
+    f"- Dataset used for training: {result['dataset_name']}",
     f"- Rounds: {len(result['history'])}",
     f"- Best CV score: {result['best_score']:.3f}" if succeded else "- Best CV score: no successful run",
     f"- Best model: {result.get('best_model_name') or 'No successful model'}",
-    f"- Run Status: {run_status}"
+    f"- Run Status: {run_status}",
     f"- Target CV score: {result['target_score']:.3f}",
-    f"- Finalization: {result.get("finalization_status", "not_required")}"
-    f"- Last Error: {result.get("evaluation_result") or 'none'}"
+    f"- Finalization: {result.get("finalization_status", "not_required")}",
+    f"- Last Error: {result.get("evaluation_result") or 'none'}",
     f"- Outliers: {result.get('outlier_report') or 'n/a'}",
     f"- Test score: {test_score:.3f}" if cv_test_gap is not None 
-    else "- CV-test gap: unavailabe"
-    f"- Evaluation warning: {gap_warning}"
+    else "- CV-test gap: unavailabe",
+    f"- Evaluation warning: {gap_warning}",
     "",
     "###Score per round",
     round_text,
@@ -1162,7 +1206,9 @@ if __name__ == "__main__":
             )
         else:
             f.write("No valid plan was produced")
-    selected_files = ["best_model.py", "final_output.txt"]
+    selected_files = ["best_model.py", 
+                      "final_output.txt", 
+                      "generated_requirements.txt"]
     if not Path("best_model.py").is_file():
         selected_files +=["model.py", "output.txt"]
     for file in selected_files:
@@ -1170,6 +1216,9 @@ if __name__ == "__main__":
         if path.is_file():
             shutil.move(str(path), str(output_path / path.name))
 
-    for path in source.glob("*.png"):
-        if path.is_file():
-            shutil.move(str(path), str(output_path / path.name))
+    eda_path = source / "eda.png"
+    if eda_path.is_file():
+        shutil.move(
+            str(eda_path),
+            str(output_path / eda_path.name)
+        )
