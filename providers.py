@@ -1,0 +1,123 @@
+from langchain_ollama import ChatOllama
+from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
+from langchain_core.language_models import BaseChatModel
+from typing import Literal
+import requests
+from pydantic import BaseModel
+
+def create_llm (
+	provider: Literal['ollama', 'groq', 'openai'],
+	model: str,
+	api_key: str | None = None,
+	base_url: str = "http://localhost:11434",
+	max_tokens: int  = 2048,
+	request_timeout: int = 300,
+) -> BaseChatModel:
+	if provider in ("groq", "openai") and not api_key:
+		raise ValueError("API key is required")
+	if max_tokens <= 0 or request_timeout <=0:
+		raise ValueError("Token limit and timeout must be positive")
+	
+	if provider == 'ollama':
+		llm = ChatOllama(
+			model=model,
+			base_url=base_url,
+			temperature=0,
+			num_ctx=16384,
+			num_predict=max_tokens,
+			client_kwargs={"timeout":request_timeout}
+		)
+
+	elif provider == 'groq':
+			llm = ChatGroq(
+				model=model, 
+				temperature=0, 
+				api_key=api_key,
+				max_tokens=max_tokens,
+				timeout=request_timeout,
+				max_retries=0)
+	elif provider == 'openai':
+			llm = ChatOpenAI(
+				model=model,
+				api_key=api_key,
+				temperature=0,
+				max_tokens= max_tokens,
+				max_retries=0)
+	else:
+		raise ValueError(f"Unsupported provider: {provider}")
+	return llm
+
+def get_available_models(
+			provider: Literal['ollama', 'groq', 'openai'],
+			api_key: str | None = None,
+			base_url: str = "http://localhost:11434"
+) -> list[str]:
+	headers = {}
+	if provider in ("groq", "openai"):
+			if not api_key:
+					raise ValueError("API key is required")
+			headers = {"Authorization": f"Bearer {api_key}"}
+
+	if provider == "ollama":
+			url = f"{base_url.rstrip("/")}/api/tags"
+
+	elif provider == "groq":
+			url = "https://api.groq.com/openai/v1/models"
+
+	elif provider == "openai":
+			url = "https://api.openai.com/v1/models"
+
+	else:
+			raise ValueError(f"Unsupported provider: {provider}")
+
+	response = requests.get(
+			url, 
+			headers=headers,
+			timeout= 10
+	)
+	response.raise_for_status()
+	data = response.json()
+
+	if provider == "ollama":
+			return sorted(model['name'] for model in data['models'])
+
+	return sorted(model['id'] for model in data['data'])
+
+
+class CompatibilityResponse(BaseModel):
+	answer: int
+
+def check_model_compatibility(llm:BaseModel) -> dict:
+	results = {
+			"generation": False,
+			"structured_output": False,
+			"errors": {}
+	}
+	try:
+		response = llm.invoke("Reply with the word OK only.")
+		results['generation'] = bool(response.content)
+
+	except Exception as e:
+		results['errors']['generation'] = str(e)
+
+	try:
+		structured_llm = llm.with_structured_output(
+			CompatibilityResponse
+		)
+		response = structured_llm.invoke("What is 2 + 2")
+
+		results['structured_output'] = (
+			isinstance(response, CompatibilityResponse)
+			and response.answer== 4
+		)
+	
+	except Exception as e:
+		results["errors"]["structured_output"] = str(e)
+
+	results["compatible"] = (
+        results["generation"]
+        and results["structured_output"]
+    )
+	
+	return results
