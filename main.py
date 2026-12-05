@@ -30,8 +30,7 @@ from langchain_core.runnables import Runnable
 
 # Local imports
 from tools import inspect_dataset, inspect_target
-from providers import (create_llm, get_available_models, check_model_compatibility, safe_invoke)
-
+from providers import (create_llm, get_available_models, check_model_compatibility, safe_invoke, safe_structured_invoke, create_structured_llm)
 load_dotenv()
 # logger setup
 logging.basicConfig(
@@ -188,7 +187,7 @@ def analyst_node(state: MLProjectState, runtime: Runtime[LLMContext]):
          "and target column."
       )
    try:
-      plan = structured_llm.invoke([
+      plan = safe_structured_invoke(structured_llm, [
       SystemMessage(content=(
          f"""You are a data analyst. Given a dataset summary and the user's goal, 
          write a short ML plan and list all Python dependencies required to build the code. Include matplotlib in the dependencies for minimal EDA
@@ -886,7 +885,7 @@ def diagnose_node(
     decision = None
     for _ in range(2):                
         try:
-            decision = routing_llm.invoke(messages)
+            decision = safe_structured_invoke(routing_llm, messages)
             break
         except Exception as e:
             print("diagnose call failed:", e)
@@ -1228,13 +1227,26 @@ if __name__ == "__main__":
         )
 
     print(f"Model '{args.model}' is compatible with IteraML.")
-    llm_context: LLMContext = {
-    "structured_llm": llm.with_structured_output(Plan),
-    "coder_model": coder_model,
-    "routing_llm": router_model.with_structured_output(
-        RetryDecision
+    structured_method = compatibility["structured_method"]
+
+    print(
+        f"Structured output method: {structured_method}"
     )
-}
+    llm_context: LLMContext = {
+        "structured_llm": create_structured_llm(
+            model=llm,
+            schema=Plan,
+            method=structured_method
+        ),
+
+        "coder_model": coder_model,
+
+        "routing_llm": create_structured_llm(
+            model=router_model,
+            schema=RetryDecision,
+            method=structured_method
+        )
+    }
     cleanup_artifact()   
     initial_state = {
             # workflow tracking

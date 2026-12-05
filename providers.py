@@ -88,39 +88,63 @@ def get_available_models(
 class CompatibilityResponse(BaseModel):
 	answer: int
 
-def check_model_compatibility(llm:BaseModel) -> dict:
-	results = {
-			"generation": False,
-			"structured_output": False,
-			"errors": {}
-	}
-	try:
-		response = llm.invoke("Reply with the word OK only.")
-		results['generation'] = bool(response.content)
+def check_model_compatibility(model):
+    result = {
+        "generation": False,
+        "structured_output": False,
+        "structured_method": None,
+        "errors": {},
+        "compatible": False
+    }
 
-	except Exception as e:
-		results['errors']['generation'] = str(e)
+    # Check normal text generation
+    try:
+        response = safe_invoke(
+            model,
+            "Reply with the word OK only."
+        )
 
-	try:
-		structured_llm = llm.with_structured_output(
-			CompatibilityResponse
-		)
-		response = structured_llm.invoke("What is 2 + 2")
+        result["generation"] = True
 
-		results['structured_output'] = (
-			isinstance(response, CompatibilityResponse)
-			and response.answer== 4
-		)
-	
-	except Exception as e:
-		results["errors"]["structured_output"] = str(e)
+    except Exception as e:
+        result["errors"]["generation"] = str(e)
+        return result
 
-	results["compatible"] = (
-        results["generation"]
-        and results["structured_output"]
+    # Check supported structured output methods
+    methods = ["json_schema", "function_calling"]
+
+    for method in methods:
+        try:
+            structured_model = create_structured_llm(
+                model=model,
+                schema=CompatibilityResponse,
+                method=method
+            )
+
+            response = safe_structured_invoke(
+                structured_model,
+                "What is 2 + 2? Return the answer as an integer."
+            )
+
+            if not isinstance(response, CompatibilityResponse):
+                raise ValueError("Invalid response type")
+
+            if response.answer != 4:
+                raise ValueError("Incorrect answer")
+
+            result["structured_output"] = True
+            result["structured_method"] = method
+            break
+
+        except Exception as e:
+            result["errors"][method] = str(e)
+
+    result["compatible"] = (
+        result["generation"]
+        and result["structured_output"]
     )
-	
-	return results
+
+    return result
 
 
 def safe_invoke(model, messages):
@@ -141,3 +165,37 @@ def safe_invoke(model, messages):
 		raise ValueError("LLM returned an empty response")
 
 	return response
+
+def safe_structured_invoke(model, messages):
+    response = model.invoke(messages)
+
+    metadata = response["raw"].response_metadata
+
+    if (
+        metadata.get("done_reason") == "length"
+        or metadata.get("finish_reason") == "length"
+    ):
+        raise ValueError("LLM exhausted its token budget")
+
+    if response["parsing_error"] is not None:
+        raise ValueError("Structured output parsing failed")
+
+    if response["parsed"] is None:
+        raise ValueError("LLM returned no structured output")
+
+    return response["parsed"]
+
+def create_structured_llm(
+		model, schema, 
+		method: str | None = None,
+		include_raw: bool = True
+):
+	kwargs = {"include_raw": include_raw}
+
+	if method is not None:
+		kwargs['method'] = method
+
+	return model.with_structured_output(
+		schema,
+		**kwargs
+	)

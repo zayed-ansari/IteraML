@@ -68,4 +68,4 @@ def test_conneciton_timeout():
     with pytest.raises(TimeoutError):
         safe_invoke(model, ['Generate code'])
 
-        
+
