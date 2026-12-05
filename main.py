@@ -14,7 +14,6 @@ import pwinput
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
 from uuid import uuid4
-from providers import (create_llm, get_available_models, check_model_compatibility)
 
 # External imports
 import pandas as pd
@@ -31,6 +30,7 @@ from langchain_core.runnables import Runnable
 
 # Local imports
 from tools import inspect_dataset, inspect_target
+from providers import (create_llm, get_available_models, check_model_compatibility, safe_invoke)
 
 load_dotenv()
 # logger setup
@@ -149,12 +149,6 @@ def profile_df(df: pd.DataFrame) -> str:
       )
    return f"{len(df)} rows\n" + "\n".join(rows)
 
-# structured output
-# structured_llm = llm.with_structured_output(Plan)
-# code_llm = coder_model.with_structured_output(CodeOutput)
-# routing_llm = router_model.with_structured_output(
-#     RetryDecision
-#     )
 MAX_ATTEMPTS = 3
 
 
@@ -407,7 +401,8 @@ def coding_node(state: MLProjectState,
             "Fix the underlying issue. Do not repeat the same mistake. "
             "Return the full corrected script."
         )
-    response = coder_model.invoke([
+    try:
+     response = safe_invoke(coder_model,[
         SystemMessage(content=(
 
                 """You are an expert ML engineer. Write ONE complete Python script.
@@ -605,11 +600,12 @@ def coding_node(state: MLProjectState,
 
         HumanMessage(content=prompt)
     ])
-
-    return {
-        "generated_code": response.content,
-        "messages": [response],
-        "llm_calls": state.get("llm_calls",0) + 1,
+    except Exception as e:
+        logger.error("Coder inference failed: %s", type(e).__name__)
+        return {
+            "generated_code": response.content,
+            "messages": [response],
+            "llm_calls": state.get("llm_calls",0) + 1,
     }
 
 # save code 
@@ -704,6 +700,7 @@ def executor_node(state: MLProjectState):
 
             except (FileNotFoundError, json.JSONDecodeError):
                 test_results = {}
+
             best_model_name = max(scores, key=scores.get)
             new_score = scores[best_model_name]
             logger.info(
@@ -917,6 +914,12 @@ def route_after_validate(state):
         return END  
     return "coder"
 
+def route_after_coder(state: MLProjectState):
+    if state.get("fatal_error"):
+        return END
+
+    return ["requirements", "write_code"]
+
 
 def route_after_diagnose(state: MLProjectState):
     return state["retry_decision"]
@@ -1095,8 +1098,14 @@ workflow.add_conditional_edges(
     {"analyst": "analyst", "coder": "outlier_check", END: END}
 )
 workflow.add_edge("outlier_check", "coder")
-workflow.add_edge("coder", "requirements")
-workflow.add_edge("coder", "write_code")
+
+workflow.add_conditional_edges(
+    "coder",
+    route_after_coder,
+    
+        ["requirements", "write_code", END]
+    
+)
 workflow.add_edge("requirements", "install_dependencies")
 
 workflow.add_edge(

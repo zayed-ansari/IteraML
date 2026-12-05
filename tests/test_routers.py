@@ -1,5 +1,5 @@
 import time
-from main import score_router, route_after_validate
+from main import score_router, route_after_validate, route_after_coder
 from langgraph.graph import END
 import pytest
 
@@ -133,3 +133,23 @@ def test_fatal_validation_error():
         "fatal_error": "Request target doesn't exist"
     }
     assert route_after_validate(state) == END
+
+def test_fatal_continue():
+    state = {"fatal_error": ""}
+    result = route_after_coder(state)
+
+    assert result == ["requirements", "write_code"]
+
+
+def test_fatal_timeout():
+    state = {"fatal_error": "LLM timeout"}
+
+    result = route_after_coder(state)
+
+    assert result == END
+
+def test_fatal_error_missing():
+    state = {}
+    result = route_after_coder(state)
+
+    assert result == ["requirements", "write_code"]

@@ -121,3 +121,23 @@ def check_model_compatibility(llm:BaseModel) -> dict:
     )
 	
 	return results
+
+
+def safe_invoke(model, messages):
+	response = model.invoke(messages)
+
+	metadata = response.response_metadata
+
+	if (
+		metadata.get("done_reason") == "length"
+		or metadata.get("finish_reason") == "length"
+	):
+		raise ValueError("LLM exhausted it's token budget")
+
+	if not isinstance(response.content, str):
+		raise ValueError("Expected a text response from LLM")
+
+	if not response.content.strip():
+		raise ValueError("LLM returned an empty response")
+
+	return response
