@@ -29,8 +29,16 @@ from langgraph.runtime import Runtime
 from langchain_core.runnables import Runnable
 
 # Local imports
-from tools import inspect_dataset, inspect_target
+from tools import inspect_dataset, get_safe_env, inspect_target
 from providers import (create_llm, get_available_models, check_model_compatibility, safe_invoke, safe_structured_invoke, create_structured_llm)
+from sandbox_runner import (
+    get_sandbox_packages,
+    validate_dependencies,
+    prepare_workspace,
+    run_in_sandbox
+)
+
+
 load_dotenv()
 # logger setup
 logging.basicConfig(
@@ -153,6 +161,7 @@ MAX_ATTEMPTS = 3
 
 # analyst Node 
 def analyst_node(state: MLProjectState, runtime: Runtime[LLMContext]):
+   sandbox_packages = get_sandbox_packages() 
    structured_llm = runtime.context['structured_llm']
    logger.info("Analyst - Inspecting dataset and generating plan")
    details = inspect_dataset.invoke({"file_path": state["dataset_name"]})
@@ -161,6 +170,12 @@ def analyst_node(state: MLProjectState, runtime: Runtime[LLMContext]):
          {details}
          Write the ML plan."""
    
+   prompt += (
+    "\nAvailable sandbox packages:\n"
+    f"{json.dumps(sandbox_packages, indent=2)}\n"
+    "Use only libraries already installed in the sandbox. "
+    "Do not request additional package installations."
+)
    if state.get("problems"):
       prompt += (
          f"\n\nYour previous plan was REJECTED by validation:\n"
@@ -234,7 +249,7 @@ def analyst_node(state: MLProjectState, runtime: Runtime[LLMContext]):
          For classification, use accuracy as the primary model
          selection metric and report weighted F1 alongside it.
       
-         Installed versions: scikit-learn {sklearn.__version__}, pandas {pd.__version__} and apply the version number only for these two don't use it for other libraries. Use only APIs that exist in these versions.")"""
+         Installed versions: scikit-learn {sandbox_packages["scikit-learn"]}, pandas {sandbox_packages["pandas"]} and apply the version number only for these two don't use it for other libraries. Use only APIs that exist in these versions.")"""
       )),
       HumanMessage(content=prompt),
 
@@ -308,6 +323,9 @@ def validator_node(state: MLProjectState):
          "plan_attempts": state.get("plan_attempts", 0) + 1,
       }
    problems = validate(df, plan)
+   problems.extend(
+    validate_dependencies(plan.dependencies)
+)
    return {
       "problems": problems,
       "plan_attempts": state.get("plan_attempts", 0) + 1 if problems else 0,
@@ -356,7 +374,8 @@ def install_dependencies(state: MLProjectState):
          ],
          capture_output=True,
          text=True,
-         timeout=timeout
+         timeout=timeout,
+         env=get_safe_env()
       )
       if result.returncode != 0:
          return {
@@ -388,11 +407,19 @@ def install_dependencies(state: MLProjectState):
 # coding node
 def coding_node(state: MLProjectState,
                     runtime: Runtime[LLMContext]):
+    sandbox_packages = get_sandbox_packages()
+
     coder_model = runtime.context["coder_model"]
     logger.info("Coder - Generating Python script")
     query = state["plan_text"]
     dataset = state["dataset_name"]
-    prompt = f"ML plan: {state['plan_text']}\nDataset path: {state['dataset_name']}"
+    prompt = f"ML plan: {state['plan_text']}\nDataset path: dataset.csv"
+    prompt += (
+    "\nAvailable sandbox packages:\n"
+    f"{json.dumps(sandbox_packages, indent=2)}\n"
+    "Use only libraries already installed in the sandbox. "
+    "Do not request additional package installations."
+)
     if state.get("retry_feedback"):
         prompt += (
             f"\n\nIMPORTANT: this is a retry.\n{state['retry_feedback']}\n\n"
@@ -552,10 +579,11 @@ def coding_node(state: MLProjectState,
                 If any configuration is invalid, fix it before returning the code rather than silently generating potentially failing code.
                 
                 **EXTERNAL EVALUATION MODULE:**
-
-                - A local tools.py module already exists.
+                - Always load the dataset from "dataset.csv".
+                - Use relative paths for all generated output files.
+                - A local evaluation.py module already exists.
                 - Import evaluate_models using:
-                    from tools import evaluate_models
+                    from evaluation import evaluate_models
                 - Function signature:
                 evaluate_models(pipelines, X_train, y_train,
                                 X_test, y_test, task_type)
@@ -563,7 +591,7 @@ def coding_node(state: MLProjectState,
                 - Use tuned pipelines when hyperparameter tuning is performed.
                 - Evaluate all successful candidate models during final evaluation.
                 - Do not regenerate or duplicate the evaluation function.
-                - Do not include local modules such as tools.py in the generated dependency list.
+                - Do not include local modules such as evaluation.py in the generated dependency list.
                 - Keep results.json restricted to mean CV scores.
                 - Never use test metrics for model selection or improvement.
                 - Calling evaluate_models() is MANDATORY, not optional.
@@ -591,7 +619,7 @@ def coding_node(state: MLProjectState,
                     - numpy
                     - scikit-learn
                     - Additional dependencies explicitly listed in the 'ML Plan'.
-                    - The existing local tools.py module for evaluate_models().
+                    - The existing local evaluation.py module for evaluate_models().
                     Never introduce an external dependency that is not listed in the plan.
                 Return the complete corrected Python script, with no markdown fences or explanations."""
 
@@ -656,7 +684,7 @@ def executor_node(state: MLProjectState):
     timeout = min(state.get("execution_timeout", 300),remaining)
     try:
         result = subprocess.run([sys.executable, "model.py"],
-                                capture_output=True, text=True, timeout=timeout)
+                                capture_output=True, text=True, timeout=timeout ,env=get_safe_env())
         status = "success" if result.returncode == 0 else "failed"
         logs, errors, returncode = result.stdout, result.stderr, result.returncode
     except subprocess.TimeoutExpired:
@@ -944,7 +972,8 @@ def finalize_node(state:MLProjectState):
         result = subprocess.run([sys.executable, "best_model.py"],
                                 capture_output=True,
                                 text = True, 
-                                timeout=timeout)
+                                timeout=timeout,
+                                env=get_safe_env())
         status = 'success' if result.returncode == 0 else "failed"
         with open("final_output.txt", "w", encoding='utf-8') as f:
             f.write(
