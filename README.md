@@ -1,5 +1,11 @@
 # IteraML
 
+## Demo
+
+![IteraML Demo](assets/demo.gif)
+
+> End-to-end autonomous ML workflow using OpenAI.
+> Recording accelerated 3× for demonstration.
 **An Agentic Machine Learning Builder**
 
 Plan. Generate. Train. Evaluate. Improve.

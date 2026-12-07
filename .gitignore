@@ -41,3 +41,6 @@ output/
 
 # practice files
 practice.ipynb
+sandbox/runs/
+sandbox/demo/
+check_sandbox.py

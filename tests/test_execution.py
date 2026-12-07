@@ -25,15 +25,14 @@ def execution_state(tmp_path, monkeypatch):
 
 
 def test_dependency_success(execution_state, monkeypatch):
-    def fake_run(*args, **kwargs):
-        return subprocess.CompletedProcess(
-            args=args,
-            returncode=0,
-            stdout="Installation successful",
-            stderr=""
-        )
-
-    monkeypatch.setattr("main.subprocess.run", fake_run)
+    execution_state["dependencies"] = [
+        "pandas",
+        "numpy"
+    ]
+    def fake_validate(dependencies):
+        return []
+    monkeypatch.setattr("main.validate_dependencies", 
+                        fake_validate)
 
     result = install_dependencies(execution_state)
 
@@ -41,15 +40,12 @@ def test_dependency_success(execution_state, monkeypatch):
 
 
 def test_dependency_failure(execution_state, monkeypatch):
-    def fake_run(*args, **kwargs):
-        return subprocess.CompletedProcess(
-            args=args,
-            returncode=1,
-            stdout="",
-            stderr="Package not found"
-        )
+    execution_state["dependencies"] = ["lightgbm"]
 
-    monkeypatch.setattr("main.subprocess.run", fake_run)
+    def fake_validate(dependencies):
+        return ["Package not found"]
+
+    monkeypatch.setattr("main.validate_dependencies", fake_validate)
 
     result = install_dependencies(execution_state)
 
@@ -66,17 +62,28 @@ def test_executor_dependency_failure(execution_state):
     assert result["execution_status"] == "failed"
     assert "Installation failed" in result["evaluation_result"]
 
+# @pytest.fixture
+# def artifact():
+#     return ["results.json", "test_results.json" , "eda.png"]
 
+from sandbox_runner import collect_artifacts
 def test_executor_failure(execution_state, monkeypatch):
+    execution_state["dataset_name"] = "dummy.csv"
+    monkeypatch.setattr(
+        "main.prepare_workspace",
+        lambda **kwargs: Path("/fake/workspace"),
+    )
+    # artifacts = collect_artifacts(workspace=)
+
     def fake_run(*args, **kwargs):
         return subprocess.CompletedProcess(
             args=args,
             returncode=1,
             stdout="",
-            stderr="ImportError: Missing module"
+            stderr="ImportError: Missing module",
         )
 
-    monkeypatch.setattr("main.subprocess.run", fake_run)
+    monkeypatch.setattr("main.run_in_sandbox", fake_run)
 
     result = executor_node(execution_state)
 
@@ -85,20 +92,35 @@ def test_executor_failure(execution_state, monkeypatch):
 
 
 def test_executor_timeout(execution_state, monkeypatch):
+    execution_state["dataset_name"] = "dummy.csv"
+
+    monkeypatch.setattr(
+        "main.prepare_workspace",
+        lambda **kwargs: Path("/fake/workspace")
+    )
+
     def fake_run(*args, **kwargs):
         raise subprocess.TimeoutExpired(
             cmd="model.py",
             timeout=300
         )
 
-    monkeypatch.setattr("main.subprocess.run", fake_run)
+    monkeypatch.setattr("main.run_in_sandbox", fake_run)
 
     result = executor_node(execution_state)
 
     assert result["execution_status"] == "failed"
+    assert "timed out" in result["evaluation_result"]
 
 
 def test_executor_missing_results(execution_state, monkeypatch):
+    execution_state["dataset_name"] = "dummy.csv"
+
+    monkeypatch.setattr(
+        "main.prepare_workspace",
+        lambda **kwargs: Path("/fake/workspace")
+    )
+
     def fake_run(*args, **kwargs):
         return subprocess.CompletedProcess(
             args=args,
@@ -107,10 +129,9 @@ def test_executor_missing_results(execution_state, monkeypatch):
             stderr=""
         )
 
-    monkeypatch.setattr("main.subprocess.run", fake_run)
+    monkeypatch.setattr("main.run_in_sandbox", fake_run)
 
     result = executor_node(execution_state)
 
     assert result["execution_status"] == "failed"
     assert "results.json" in result["evaluation_result"]
-
