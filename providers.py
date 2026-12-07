@@ -7,16 +7,16 @@ import requests
 from pydantic import BaseModel
 
 def create_llm (
-	provider: Literal['ollama', 'groq', 'openai'],
+	provider: Literal['ollama', 'groq', 'openai', 'openrouter'],
 	model: str,
 	api_key: str | None = None,
 	base_url: str = "http://localhost:11434",
-	max_tokens: int  = 2048,
+	max_tokens: int  | None = 2048,
 	request_timeout: int = 300,
 ) -> BaseChatModel:
-	if provider in ("groq", "openai") and not api_key:
+	if provider in ("groq", "openai", "openrouter") and not api_key:
 		raise ValueError("API key is required")
-	if max_tokens <= 0 or request_timeout <=0:
+	if max_tokens is not None and max_tokens <= 0:
 		raise ValueError("Token limit and timeout must be positive")
 	
 	if provider == 'ollama':
@@ -29,18 +29,30 @@ def create_llm (
 			client_kwargs={"timeout":request_timeout}
 		)
 
-	elif provider == 'groq':
-			llm = ChatGroq(
-				model=model, 
-				temperature=0, 
-				api_key=api_key,
-				max_tokens=max_tokens,
-				timeout=request_timeout,
-				max_retries=0)
+	elif provider == "groq":
+		llm = ChatGroq(
+			model=model,
+			temperature=0,
+			api_key=api_key,
+			max_tokens=max_tokens,
+			timeout=request_timeout,
+			max_retries=3
+		)
+	elif provider == "openrouter":
+		llm = ChatOpenAI(
+        	model=model,
+			api_key=api_key,
+			base_url="https://openrouter.ai/api/v1",
+			temperature=0,
+			max_tokens=max_tokens,
+			timeout=request_timeout,
+			max_retries=3
+    )
 	elif provider == 'openai':
 			llm = ChatOpenAI(
 				model=model,
 				api_key=api_key,
+				timeout=request_timeout,
 				temperature=0,
 				max_tokens= max_tokens,
 				max_retries=0)
@@ -49,12 +61,12 @@ def create_llm (
 	return llm
 
 def get_available_models(
-			provider: Literal['ollama', 'groq', 'openai'],
+			provider: Literal['ollama', 'groq', 'openai', 'openrouter'],
 			api_key: str | None = None,
 			base_url: str = "http://localhost:11434"
 ) -> list[str]:
 	headers = {}
-	if provider in ("groq", "openai"):
+	if provider in ("groq", "openai", 'openrouter'):
 			if not api_key:
 					raise ValueError("API key is required")
 			headers = {"Authorization": f"Bearer {api_key}"}
@@ -62,6 +74,8 @@ def get_available_models(
 	if provider == "ollama":
 			url = f"{base_url.rstrip("/")}/api/tags"
 
+	elif provider == "openrouter":
+		url = "https://openrouter.ai/api/v1/models"
 	elif provider == "groq":
 			url = "https://api.groq.com/openai/v1/models"
 
@@ -78,7 +92,12 @@ def get_available_models(
 	)
 	response.raise_for_status()
 	data = response.json()
-
+	if provider == "openrouter":
+		return sorted(
+        model["id"]
+        for model in data["data"]
+        if model["id"].endswith(":free")
+    )
 	if provider == "ollama":
 			return sorted(model['name'] for model in data['models'])
 
@@ -178,7 +197,8 @@ def safe_structured_invoke(model, messages):
         raise ValueError("LLM exhausted its token budget")
 
     if response["parsing_error"] is not None:
-        raise ValueError("Structured output parsing failed")
+        raise ValueError( f"Structured output parsing failed: {response['parsing_error']}") from response['parsing_error']
+	
 
     if response["parsed"] is None:
         raise ValueError("LLM returned no structured output")

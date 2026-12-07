@@ -22,6 +22,7 @@ def run_in_sandbox(
     command = [
         'docker', 'run',
         '--rm',
+        '--network', "none",
         '--name', container_name,
         '--memory', '2g',
         '--cpus', '2',
@@ -36,7 +37,6 @@ def run_in_sandbox(
         image,
         'python', script_name
     ]
-
     try:
         return subprocess.run(
             command,
@@ -44,6 +44,7 @@ def run_in_sandbox(
             text=True,
             timeout=timeout
         )
+
     finally:
         subprocess.run(
             ['docker', 'rm', '-f', container_name],
@@ -137,3 +138,43 @@ def validate_dependencies(dependencies: list[str]) -> list[str]:
             )
 
     return problems
+
+def collect_artifacts(
+        workspace: Path,
+        destination: Path,
+
+) ->list[str]:
+    allowed_files = {
+        "results.json": 1_000_000,
+        "test_results.json": 5_000_000,
+        "eda.png": 10_000_000
+    }
+    collected = []
+
+    for filename, max_size in allowed_files.items():
+        source = workspace / filename
+        target = destination / filename
+
+        if source.is_symlink():
+            raise ValueError(
+                f"Symbolic links are not allowed: {filename}"
+            )
+
+        if not source.exists():
+            continue
+
+        if not source.exists():
+            continue
+
+        if not source.is_file():
+            raise ValueError(f"Invalid artifact type: {filename}")
+
+        if source.stat().st_size > max_size:
+            raise ValueError(
+                f"Artifact exceeds size limit: {filename}"
+            )
+
+        shutil.copyfile(source, target)
+        collected.append(filename)
+
+    return collected

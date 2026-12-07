@@ -35,7 +35,8 @@ from sandbox_runner import (
     get_sandbox_packages,
     validate_dependencies,
     prepare_workspace,
-    run_in_sandbox
+    run_in_sandbox,
+    collect_artifacts
 )
 
 
@@ -73,7 +74,7 @@ class RetryDecision(BaseModel):
 class LLMContext(TypedDict):
     structured_llm: Runnable
     coder_model: Runnable
-    router_llm : Runnable
+    routing_llm : Runnable
 
 class MLProjectState(TypedDict):
    # workflow tracking
@@ -256,9 +257,9 @@ def analyst_node(state: MLProjectState, runtime: Runtime[LLMContext]):
    ])
       
    except Exception as e:
+      logger.exception("Analyst failed to generate plan")
       return {
          "problems": [f"Analyst could not produce a plan: {e}"],
-         "plan_attempts": state.get("plan_attempts", 0) + 1,
          "plan_status": "failed"
       }   
    
@@ -326,6 +327,8 @@ def validator_node(state: MLProjectState):
    problems.extend(
     validate_dependencies(plan.dependencies)
 )
+   logger.info("Requested dependencies: %s", plan.dependencies)
+   logger.info("Validation problems: %s", problems)
    return {
       "problems": problems,
       "plan_attempts": state.get("plan_attempts", 0) + 1 if problems else 0,
@@ -360,49 +363,62 @@ def install_dependencies(state: MLProjectState):
          "dependency_status": "failed",
          "dependency_logs": "Overall workflow time budget exhausted"
       }
-   timeout=min(300,remaining)
 
-   try:
-      result = subprocess.run(
-         [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-r",
-            state["requirements_needed"]
-         ],
-         capture_output=True,
-         text=True,
-         timeout=timeout,
-         env=get_safe_env()
-      )
-      if result.returncode != 0:
-         return {
-               "dependency_status": "failed",
-               "dependency_logs": result.stderr
-         }
+   problems = validate_dependencies(state['dependencies'])
+   if problems:
+        return {
+            "dependency_status": "failed",
+            "dependency_logs": "\n".join(problems)
+        }
+       
+   return {
+        "dependency_status": "success",
+        "dependency_logs": "All required packages are available in the sandbox",
+        "messages": [
+            AIMessage(content="Sandbox dependencies verified successfully")
+        ]
+    }
+#    try:
+#       result = subprocess.run(
+#          [
+#             sys.executable,
+#             "-m",
+#             "pip",
+#             "install",
+#             "-r",
+#             state["requirements_needed"]
+#          ],
+#          capture_output=True,
+#          text=True,
+#          timeout=timeout,
+#          env=get_safe_env()
+#       )
+#       if result.returncode != 0:
+#          return {
+#                "dependency_status": "failed",
+#                "dependency_logs": result.stderr
+#          }
       
-      return {
-               "dependency_status": "success",
-               "dependency_logs": result.stdout,
-               "messages": [AIMessage(content="Dependencies installed successfully")
-                           ]
-                     }
-   except subprocess.TimeoutExpired:
-      return{
-         "dependency_status": "failed",
-         "dependency_logs": (
-         "Dependency installation timed out after 300 seconds. "
-         "Check the internet connection and package availability "
-         "before increasing the timeout."
-      )
-      }
-   except OSError as e:
-      return {
-         "dependency_status": "failed",
-         "dependency_logs": str(e)
-      }
+#       return {
+#                "dependency_status": "success",
+#                "dependency_logs": result.stdout,
+#                "messages": [AIMessage(content="Dependencies installed successfully")
+#                            ]
+#                      }
+#    except subprocess.TimeoutExpired:
+#       return{
+#          "dependency_status": "failed",
+#          "dependency_logs": (
+#          "Dependency installation timed out after 300 seconds. "
+#          "Check the internet connection and package availability "
+#          "before increasing the timeout."
+#       )
+#       }
+#    except OSError as e:
+#       return {
+#          "dependency_status": "failed",
+#          "dependency_logs": str(e)
+#       }
 
 # coding node
 def coding_node(state: MLProjectState,
@@ -501,7 +517,6 @@ def coding_node(state: MLProjectState,
                 13. Never compare tranformed predictions against untransformed target values.
                 
                 **PERFORMANCE RULES:**
-                - Use n_jobs=-1 only for APIs that support it.
                 - Avoid nested parallelism between cross-validation,
                 hyperparameter search and model training.
                 - Use min_frequency to group rare categorical values.
@@ -627,29 +642,44 @@ def coding_node(state: MLProjectState,
 
         HumanMessage(content=prompt)
     ])
-    except Exception as e:
-        logger.error("Coder inference failed: %s", type(e).__name__)
-        return {
-            "generated_code": response.content,
-            "messages": [response],
-            "llm_calls": state.get("llm_calls",0) + 1,
-    }
 
+    except Exception as e:
+        logger.exception("Coder inference failed")
+
+        return {
+            "generated_code": "",
+            "fatal_error": f"Coder inference failed: {type(e).__name__}",
+            "llm_calls": state.get("llm_calls", 0) + 1
+        }
+    logger.info("Coder response length: %d", len(response.content))
+    logger.info("Coder response preview: %r", response.content[:500])
+    return {
+        "generated_code": response.content,
+        "messages": [response],
+        "llm_calls": state.get("llm_calls", 0) + 1
+    }
 # save code 
 def save_gen_code(state: MLProjectState):
-   logger.info("Writer - Saving generated code")
-   raw_output = state['generated_code']
-   if 'code:="' in raw_output:
-      code = raw_output.split('code:="', 1)[1].rsplit('"', 1)[0]
-   else:
-      code = raw_output
-   with open("model.py", 'w', encoding="utf-8") as f:
-      f.write(code.strip())
+    logger.info("Writer - Saving generated code")
 
-   return {
-      "saved_code": "model.py",
-      "messages": [AIMessage(content="Saved code to model.py")]
-   }
+    code = state["generated_code"].strip()
+
+    logger.info("Writer received: %d characters", len(code))
+
+    if not code:
+        raise ValueError("Writer received empty Python code")
+
+    with open("model.py", "w", encoding="utf-8") as f:
+        f.write(code)
+
+    logger.info("Writer saved: %d characters", len(code))
+
+    return {
+        "saved_code": "model.py",
+        "messages": [
+            AIMessage(content="Saved code to model.py")
+        ]
+    }
 
 def get_remaining_time(state: MLProjectState) -> float:
    elapsed = time.monotonic() - state["started_at"]
@@ -666,7 +696,7 @@ def executor_node(state: MLProjectState):
         "execution_status": "failed",
         "execution_logs": "",
         "evaluation_result": (
-            "Dependency installation failed:\n"
+            "Sandbox dependency validation failed:\n"
             + state.get("dependency_logs", "")
         )
     }
@@ -683,14 +713,30 @@ def executor_node(state: MLProjectState):
         }
     timeout = min(state.get("execution_timeout", 300),remaining)
     try:
-        result = subprocess.run([sys.executable, "model.py"],
-                                capture_output=True, text=True, timeout=timeout ,env=get_safe_env())
+        workspace = prepare_workspace(
+            dataset_path=state['dataset_name'],
+            script_path= "model.py",
+            evaluation_path="evaluation.py"
+        )
+
+        result = run_in_sandbox(
+            workspace,
+            script_name= "model.py",
+            timeout= timeout
+        )
         status = "success" if result.returncode == 0 else "failed"
         logs, errors, returncode = result.stdout, result.stderr, result.returncode
+        if status == 'success':
+            artifacts = collect_artifacts(
+                workspace=workspace,
+                destination=Path.cwd()
+            )
+            logger.info("Collected artifacts: %s", artifacts)
     except subprocess.TimeoutExpired:
         status = "failed"
         errors = f"Script timed out after {timeout:.1f} seconds"
-    except OSError as e:
+    except (OSError,ValueError) as e:
+        returncode = 1
         status = "failed"
         errors = str(e)
 
@@ -765,45 +811,6 @@ def executor_node(state: MLProjectState):
             )
 
     return update
-
-# score router
-def score_router(state: MLProjectState):
-    if get_remaining_time(state) <= 0:
-        print("Maximum workflow runtime reached.")
-        return END
-    
-    if state["execution_status"] != "success":
-        logger.error("Executor - Execution failed")
-        if state["iteration"] >= MAX_ATTEMPTS:
-            if state.get("history"):
-                return "finalize"
-            return END
-        return "diagnose"
-    scores = [max(h["scores"].values()) for h in state["history"]]
-
-    if state.get("best_score", float("-inf")) >= state["target_score"]:
-        logger.info("Workflow - Target achieved")
-
-        return END
-    if state.get("improve_attempts", 0) >= 3:
-        logger.info("Workflow - Patience exhausted")
-        return "finalize"
-
-    patience = 2
-    min_delta = 0.01
-
-    no_improvement = 0
-    best = scores[0]
-    for score in scores[1:]:
-        if score - best >= min_delta:
-            no_improvement = 0
-        else:
-            no_improvement +=1
-        best = max(best, score)
-    if no_improvement >= patience:
-        return "finalize"
-
-    return "improve"
 
 # score router
 def score_router(state: MLProjectState):
@@ -952,8 +959,10 @@ def route_after_diagnose(state: MLProjectState):
     return state["retry_decision"]
 
 def finalize_node(state:MLProjectState):
-    logger.info("Finalize - Executing best script")
+    logger.info("Finalize - Executing best script in sandbox")
+
     remaining = get_remaining_time(state)
+    
     if remaining <=0:
         return{
             "finalization_status": "failed",
@@ -969,11 +978,18 @@ def finalize_node(state:MLProjectState):
             "evaluation_result": "No best_model.py found"
         }
     try:
-        result = subprocess.run([sys.executable, "best_model.py"],
-                                capture_output=True,
-                                text = True, 
-                                timeout=timeout,
-                                env=get_safe_env())
+        workspace = prepare_workspace(
+            dataset_path=state['dataset_name'],
+            script_path="best_model.py",
+            evaluation_path="evaluation.py"
+        )
+        # result = subprocess.run([sys.executable, "best_model.py"],
+        #                         capture_output=True,
+        #                         text = True, 
+        #                         timeout=timeout,
+        #                         env=get_safe_env())
+        result = run_in_sandbox(workspace, script_name="model.py",
+                                timeout=timeout)
         status = 'success' if result.returncode == 0 else "failed"
         with open("final_output.txt", "w", encoding='utf-8') as f:
             f.write(
@@ -991,7 +1007,7 @@ def finalize_node(state:MLProjectState):
                 "before increasing --timeout or --max_runtime."
             )
         }
-    except OSError as e:
+    except (OSError,ValueError) as e:
         return {
             "finalization_status": "failed",
             "evaluation_result": str(e)
@@ -1173,7 +1189,7 @@ if __name__ == "__main__":
     parser.add_argument("--timeout", type= int, default=300, help="Maximum model execution time in seconds!")
     parser.add_argument("--max_runtime", type=int, default=1320, help ="Overall workflow budget in seconds")
     parser.add_argument("--provider", 
-                        choices=['ollama', 'groq', 'openai'],
+                        choices=['ollama', 'groq', 'openai', 'openrouter'],
                         type=str, default= "ollama",help="Enter the LLM provider you want to use")
     parser.add_argument("--model", type=str, default=None,help="Select the LLM")
     parser.add_argument("--api_key", type=str, help="Enter the API key of the LLM")
@@ -1192,12 +1208,12 @@ if __name__ == "__main__":
 
     api_key = None
 
-    if args.provider in ("groq", "openai"):
+    if args.provider in ("groq", "openai", "openrouter"):
         api_key = os.getenv(f"{args.provider.upper()}_API_KEY")
 
         if not api_key:
             api_key = pwinput.pwinput(
-                prompt=f"Enter {args.provder.upper()} API key",
+                prompt=f"Enter {args.provider.upper()} API key",
                 mask="*"
             )
         if not api_key.strip():
@@ -1228,12 +1244,15 @@ if __name__ == "__main__":
         "base_url": args.base_url
     }
 
-    llm = create_llm(**llm_config, max_tokens=2048)
+    llm = create_llm(
+    **llm_config,
+    max_tokens=None if args.provider == "openrouter" else 2048
+)
 
     coder_model = create_llm(
-        **llm_config,
-        max_tokens=8192
-    )
+    **llm_config,
+    max_tokens=None if args.provider == "openrouter" else 8192
+)
 
     router_model = create_llm(
         **llm_config,
@@ -1423,12 +1442,12 @@ if __name__ == "__main__":
     f"- Best CV score: {result['best_score']:.3f}" if succeded else "- Best CV score: no successful run",
     f"- Best model: {result.get('best_model_name') or 'No successful model'}",
     f"- Target CV score: {result['target_score']:.3f}",
-    f"- Test score: {test_score:.3f}" if cv_test_gap is not None 
-    else "- CV-test gap: unavailabe",
+    f"- Test score: {test_score:.3f}" if test_score is not None
+    else "- Test score: unavailable",
     f"- CV-test gap: {cv_test_gap:.3f}" if cv_test_gap is not None else "- CV-test gap: unavailable",
     f"- Evaluation warning: {gap_warning}",
     f"- Finalization: {result.get("finalization_status", "not_required")}",
-    f"- Last Error: {result.get("evaluation_result") or 'none'}",
+    f"- Last Error: {result.get('evaluation_result') or '; '.join(result.get('problems', [])) or 'none'}",
     f"- Outliers: {result.get('outlier_report') or 'n/a'}",
     "",
     "### Score per round",
