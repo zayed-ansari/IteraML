@@ -32,7 +32,6 @@ def create_llm (
 	elif provider == "groq":
 		llm = ChatGroq(
 			model=model,
-			temperature=0,
 			api_key=api_key,
 			max_tokens=max_tokens,
 			timeout=request_timeout,
@@ -43,7 +42,6 @@ def create_llm (
         	model=model,
 			api_key=api_key,
 			base_url="https://openrouter.ai/api/v1",
-			temperature=0,
 			max_tokens=max_tokens,
 			timeout=request_timeout,
 			max_retries=3
@@ -53,7 +51,6 @@ def create_llm (
 				model=model,
 				api_key=api_key,
 				timeout=request_timeout,
-				temperature=0,
 				max_tokens= max_tokens,
 				max_retries=0)
 	else:
