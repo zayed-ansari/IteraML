@@ -6,8 +6,6 @@ Plan. Generate. Train. Evaluate. Improve.
 
 IteraML is an LLM-powered multi-agent system that automates the process of building machine learning solutions from tabular datasets. Given a CSV dataset and a natural language objective, the system generates an ML plan, writes executable Python code, trains candidate models, evaluates their performance, diagnoses execution failures, and iteratively improves the solution.
 
-Built using Python, LangGraph, Streamlit, Docker and scikit-learn.
-
 ## Demo
 
 ![IteraML Demo](assets/demo.gif)
