@@ -38,9 +38,10 @@ from sandbox_runner import (
     run_in_sandbox,
     collect_artifacts
 )
-
+from engine import (create_initial_state, initialize_llms, create_session, run_workflow, resume_workflow, artifact_path)
 
 load_dotenv()
+
 # logger setup
 logging.basicConfig(
     level=logging.INFO,
@@ -80,7 +81,7 @@ class MLProjectState(TypedDict):
    # workflow tracking
    messages: Annotated[list[AnyMessage], operator.add]
    llm_calls: int
-
+   work_dir: str
    # user input
    user_query: str
    dataset_name: str
@@ -335,24 +336,30 @@ def validator_node(state: MLProjectState):
    }
 
 # dependency
-def requirements(state:MLProjectState):
-   logger.info("Dependencies - Generating requirements")
-   lib_needed = state['dependencies']
-   with open("generated_requirements.txt", "w") as f:
-      for item in lib_needed:
-         item = (
-               item.strip()
-               .replace("\u2013", "-")
-               .replace("\u2014", "-")
-               .replace("\u2011", "-")
-               .replace("\u2010", "-")
-               .replace("\u2212", "-")
-         )
+def requirements(state: MLProjectState):
+    logger.info("Dependencies - Generating requirements")
+    lib_needed = state["dependencies"]
 
-         f.write(item + "\n")
-   return{
-      "requirements_needed": "generated_requirements.txt"
-   }
+    requirements_path = artifact_path(
+        state, "generated_requirements.txt"
+    )
+
+    with open(requirements_path, "w", encoding="utf-8") as f:
+        for item in lib_needed:
+            item = (
+                item.strip()
+                .replace("\u2013", "-")
+                .replace("\u2014", "-")
+                .replace("\u2011", "-")
+                .replace("\u2010", "-")
+                .replace("\u2212", "-")
+            )
+
+            f.write(item + "\n")
+
+    return {
+        "requirements_needed": str(requirements_path)
+    }
 
 def install_dependencies(state: MLProjectState):
    logger.info("Dependencies - Installing packages")
@@ -663,19 +670,20 @@ def save_gen_code(state: MLProjectState):
     logger.info("Writer - Saving generated code")
 
     code = state["generated_code"].strip()
+    script_path = artifact_path(state, "model.py")
 
     logger.info("Writer received: %d characters", len(code))
 
     if not code:
         raise ValueError("Writer received empty Python code")
 
-    with open("model.py", "w", encoding="utf-8") as f:
+    with open(script_path, "w", encoding="utf-8") as f:
         f.write(code)
 
     logger.info("Writer saved: %d characters", len(code))
 
     return {
-        "saved_code": "model.py",
+        "saved_code": str(script_path),
         "messages": [
             AIMessage(content="Saved code to model.py")
         ]
@@ -687,9 +695,10 @@ def get_remaining_time(state: MLProjectState) -> float:
 
 # executor node
 def executor_node(state: MLProjectState):
+    work_dir = Path(state.get("work_dir", "."))
     logger.info("Executor - Running generated script")
     for file in ("results.json", "test_results.json", "eda.png"):
-        Path(file).unlink(missing_ok=True)
+        (work_dir / file).unlink(missing_ok=True)
 
     if state.get("dependency_status") == "failed":
         return {
@@ -715,7 +724,7 @@ def executor_node(state: MLProjectState):
     try:
         workspace = prepare_workspace(
             dataset_path=state['dataset_name'],
-            script_path= "model.py",
+            script_path=str(work_dir / "model.py"),
             evaluation_path="evaluation.py"
         )
 
@@ -729,7 +738,7 @@ def executor_node(state: MLProjectState):
         if status == 'success':
             artifacts = collect_artifacts(
                 workspace=workspace,
-                destination=Path.cwd()
+                destination=work_dir
             )
             logger.info("Collected artifacts: %s", artifacts)
     except subprocess.TimeoutExpired:
@@ -740,7 +749,7 @@ def executor_node(state: MLProjectState):
         status = "failed"
         errors = str(e)
 
-    with open("output.txt", "w", encoding="utf-8") as f:
+    with open(work_dir /"output.txt", "w", encoding="utf-8") as f:
         f.write("MODEL OUTPUT:\n" + logs + "\n\nWARNINGS / ERRORS:\n" + errors)
 
     update = {
@@ -752,7 +761,7 @@ def executor_node(state: MLProjectState):
 
     if status == "success":
         try:
-            with open("results.json") as f:
+            with open(work_dir / "results.json") as f:
                 scores = json.load(f)
             if not isinstance(scores, dict) or not scores:
                 raise ValueError("results.json must contain model scores")
@@ -765,7 +774,7 @@ def executor_node(state: MLProjectState):
                 ):
                     raise ValueError(f"Invalid score for {model}: {score}")
             try:
-                with open("test_results.json", encoding="utf-8") as f:
+                with open(work_dir / "test_results.json", encoding="utf-8") as f:
                     test_results = json.load(f)
 
                 if not isinstance(test_results, dict):
@@ -784,13 +793,25 @@ def executor_node(state: MLProjectState):
             prev_best = state.get("best_score", float("-inf"))
             if new_score > prev_best:
                 logger.info("Evaluator - New best model found")
-                shutil.copy("model.py", "best_model.py")
-                shutil.copy("output.txt", "best_output.txt")
-                shutil.copy(state["requirements_needed"], "best_requirements.txt")
-                if Path("eda.png").is_file():
-                    shutil.copy("eda.png", "best_eda.png")
+                shutil.copy(
+                    work_dir / "model.py",
+                    work_dir / "best_model.py"
+                )
+                shutil.copy(
+                    work_dir / "output.txt",
+                    work_dir / "best_output.txt"
+                )
+                shutil.copy(
+                    state["requirements_needed"],
+                    work_dir / "best_requirements.txt"
+                )
+                if (work_dir / "eda.png").is_file():
+                    shutil.copy(
+                        work_dir / "eda.png",
+                        work_dir / "best_eda.png"
+                    )
                 else:
-                    Path("best_eda.png").unlink(missing_ok=True)
+                    (work_dir / "best_eda.png").unlink(missing_ok=True)
 
                 update['best_plan'] = state['plan']
                 update['best_model_name'] = best_model_name        
@@ -1175,9 +1196,7 @@ workflow.add_edge("improve", "analyst")
 workflow.add_edge("finalize", END)
 
 
-agent = workflow.compile(checkpointer=InMemorySaver())
-config = {"configurable": {"thread_id": str(uuid4())}, "recursion_limit": 100}
-
+agent, config = create_session(workflow)
 
 
 if __name__ == "__main__":
@@ -1280,95 +1299,49 @@ if __name__ == "__main__":
     print(
         f"Structured output method: {structured_method}"
     )
-    llm_context: LLMContext = {
-        "structured_llm": create_structured_llm(
-            model=llm,
-            schema=Plan,
-            method=structured_method
-        ),
+    try:
+        llm_context = initialize_llms(
+        provider=args.provider,
+        model=args.model,
+        plan_schema=Plan,
+        retry_schema=RetryDecision,
+        api_key=api_key,
+        base_url=args.base_url
+    )
 
-        "coder_model": coder_model,
+    except Exception as e:
+        parser.error(f"LLM initialization failed: {e}")
 
-        "routing_llm": create_structured_llm(
-            model=router_model,
-            schema=RetryDecision,
-            method=structured_method
-        )
-    }
+    print(f"Model '{args.model}' is compatible with IteraML.")
     cleanup_artifact()   
-    initial_state = {
-            # workflow tracking
-            "messages": [],
-            "llm_calls": 0,
+    initial_state = create_initial_state(
+    user_query=args.user_query,
+    dataset_name=args.dataset_name,
+    target_score=args.target_score,
+    output_dir=args.out,
+    execution_timeout=args.timeout,
+    max_runtime=args.max_runtime
+)
 
-            # user input
-            "user_query": args.user_query,
-            "dataset_name": args.dataset_name,
-            "target_score": args.target_score,
-            "output_dir": args.out,
+    result = run_workflow(
+                agent,
+                initial_state,
+                config,
+                llm_context
+            )
 
-            # analyst output
-            "dataset_details": "",
-            "plan_text": "",
-            "plan_status": "",
-
-            # validator output
-            "problems": [],
-            "plan_attempts": 0,
-            "fatal_error": "",
-
-            # outlier output
-            "outlier_checked": False,
-            "outlier_report": "",
-
-            # coder output
-            "generated_code": "",
-
-            # dependency output
-            "dependencies": [],
-            "dependency_status": "",
-            "dependency_logs": "",
-
-            # executor output
-            "execution_status": "",
-            "execution_logs": "",
-            "evaluation_result": "",
-
-            # retry output
-            "iteration": 0,
-            "retry_feedback": "",
-
-            # improvement output
-            "feedback": "",
-            "improve_attempts": 0,
-            "last_improve_feedback": "",
-
-            # evaluator output
-            "history": [],
-            "best_score": float("-inf"),
-            "best_model_name": "",
-            "best_test_results": {},
-
-            # finalization output
-            "finalization_status": "not_required",
-
-            # runtime tracking
-            "started_at": time.monotonic(),
-            "max_runtime": args.max_runtime,
-            "execution_timeout": args.timeout,
-        }
-    result = agent.invoke(initial_state, config=config, context= llm_context)
     while result.get("__interrupt__"):
         payload = result["__interrupt__"][0].value
         print(payload['message'])
         approval = input(payload['question'] + ": ").strip()
         while approval not in ("1", "2", "3", "4", "5", "6"):
             approval = input("Enter a valid option (1-6): ").strip()
-        
-        result = agent.invoke(
-            Command(resume=approval),
-            config=config,
-            context=llm_context
+
+        result = resume_workflow(
+            agent,
+            approval,
+            config,
+            llm_context
         )
     with open("runs.jsonl", "a") as f:
         f.write(json.dumps({"dataset": initial_state["dataset_name"],
