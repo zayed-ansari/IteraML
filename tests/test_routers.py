@@ -2,6 +2,7 @@ import time
 from main import score_router, route_after_validate, route_after_coder
 from langgraph.graph import END
 import pytest
+import time 
 
 @pytest.fixture
 def base_state():
@@ -104,27 +105,38 @@ def test_runtime_exhausted(base_state):
 
 def test_valid_plan():
     state = {
-        'problems': [],
-        'plan_attempts': 0,
-        'fatal_error': ""
+        "problems": [],
+        "plan_attempts": 0,
+        "fatal_error": "",
+        "started_at": time.monotonic(),
+        "max_runtime": 1800,
     }
+
     assert route_after_validate(state) == "coder"
+
 
 def test_invalid_plan():
     state = {
-    'problems': ['Invalid target column'],
-    'plan_attempts': 1,
-    'fatal_error': ""
+        "problems": ["Invalid target column"],
+        "plan_attempts": 1,
+        "fatal_error": "",
+        "started_at": time.monotonic(),
+        "max_runtime": 1800,
     }
+
     assert route_after_validate(state) == "analyst"
 
-def test_plan_attempts_exhaust():
+def test_validation_runtime_exhausted():
     state = {
-        "problems": ['Invalid target column'],
-        "plan_attempts": 3,
-        "fatal_error": ""
+        "problems": [],
+        "plan_attempts": 0,
+        "fatal_error": "",
+        "started_at": time.monotonic() - 1900,
+        "max_runtime": 1800,
     }
+
     assert route_after_validate(state) == END
+
 
 def test_fatal_validation_error():
     state = {
