@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IteraML — Active Experiment (Paused · Outlier Approval)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'canvas': '#0B0C0E',
+            'panel': '#111215',
+            'input': '#16181C',
+            'hover': '#1A1C21',
+            'border': '#23262C',
+            'text-primary': '#E6E7E9',
+            'text-secondary': '#9CA3AF',
+            'text-label': '#B8BEC8',
+            'accent': '#5E6AD2',
+            'accent-hover': '#6B77E0',
+            'accent-text': '#939DF5',
+            'on-accent': '#FFFFFF',
+            'status-ok': '#3FB950',
+            'status-warn': '#D29922',
+            'status-err': '#F85149',
+            'status-muted': '#484F58',
+          },
+          fontFamily: {
+            'sans': ['"Inter"', 'sans-serif'],
+            'mono': ['"JetBrains Mono"', 'monospace'],
+          },
+          fontSize: {
+            'xs': ['11px', { lineHeight: '16px' }],
+            'sm': ['12px', { lineHeight: '16px' }],
+            'base': ['13px', { lineHeight: '18px' }],
+            'md': ['14px', { lineHeight: '20px' }],
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '6px',
+            'full': '9999px',
+          },
+          spacing: {
+            '1': '4px',
+            '2': '8px',
+            '3': '12px',
+            '4': '16px',
+            '5': '20px',
+            '6': '24px',
+            'sidebar': '220px',
+            'sidebar-sm': '52px',
+            'topbar': '44px',
+            'row': '32px',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,300,0,0&display=block" rel="stylesheet">
+  <style>
+    html, body {
+      font-family: "Inter", sans-serif;
+      font-size: 13px;
+      background-color: #0B0C0E;
+      color: #E6E7E9;
+    }
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      font-size: 16px;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+    .table-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: #363B44 #111215;
+    }
+    .table-scroll::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .table-scroll::-webkit-scrollbar-track {
+      background: #111215;
+    }
+    .table-scroll::-webkit-scrollbar-thumb {
+      background-color: #363B44;
+      border-radius: 4px;
+      border: 2px solid #111215;
+    }
+    .table-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: #4A515D;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-sans text-base antialiased selection:bg-accent selection:text-on-accent overflow-x-hidden">
+
+  <div class="min-h-screen w-full flex bg-canvas overflow-x-hidden">
+
+    <!-- 1. Left Sidebar (220px, collapsible to 52px) -->
+    <aside id="sidebar" class="min-h-screen w-sidebar shrink-0 bg-panel border-r border-border flex flex-col justify-between">
+      <div class="flex flex-col">
+        <!-- Wordmark & Collapse Button -->
+        <div id="sidebar-header" class="h-topbar px-3 border-b border-border flex items-center justify-between">
+          <a id="sidebar-logo-link" href="../main-workspace-v2/MainWorkspaceV2.html" title="IteraML" class="flex items-center gap-2 min-w-0">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" class="shrink-0 text-accent">
+              <rect x="1.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="9.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="1.5" y="9.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <path d="M9.5 12H14.5M12 9.5V14.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/>
+            </svg>
+            <span id="sidebar-brand" class="font-sans font-semibold text-md text-text-primary tracking-tight truncate">IteraML</span>
+          </a>
+          <button
+            id="sidebar-toggle"
+            type="button"
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            aria-expanded="true"
+            class="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent shrink-0"
+          >
+            <span class="material-symbols-outlined">dock_to_right</span>
+          </button>
+        </div>
+
+        <!-- Primary Navigation (Experiments active) -->
+        <nav aria-label="Main navigation" class="p-2 flex flex-col gap-1 border-b border-border">
+          <a
+            href="../main-workspace-v2/MainWorkspaceV2.html"
+            title="Workspace"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover"
+          >
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">terminal</span>
+            <span class="sidebar-label truncate">Workspace</span>
+          </a>
+          <a
+            href="../experiment-history/ExperimentHistory.html"
+            title="Experiments"
+            aria-current="page"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded bg-input border border-border text-text-primary font-medium"
+          >
+            <span class="material-symbols-outlined text-accent shrink-0" aria-hidden="true">science</span>
+            <span class="sidebar-label truncate">Experiments</span>
+          </a>
+          <a
+            href="../settings/Settings.html"
+            title="Settings"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover"
+          >
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">tune</span>
+            <span class="sidebar-label truncate">Settings</span>
+          </a>
+        </nav>
+
+        <!-- Recent Runs -->
+        <div class="sidebar-label p-3 flex flex-col gap-2">
+          <span class="font-sans text-xs font-medium text-text-secondary uppercase tracking-wider">Recent runs</span>
+          <ul class="flex flex-col gap-1">
+            <li>
+              <a href="../experiment-results/ExperimentResults.html" class="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-hover text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                  <span class="font-mono text-sm text-text-primary truncate">titanic-survival</span>
+                </span>
+                <span class="font-mono text-sm text-text-secondary tabular-nums shrink-0">0.84</span>
+              </a>
+            </li>
+            <li>
+              <a href="../active-experiment-paused/ActiveExperimentPaused.html" class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-input text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-status-warn shrink-0" aria-hidden="true"></span>
+                  <span class="font-mono text-sm text-text-primary truncate">pima-diabetes</span>
+                </span>
+                <span class="font-mono text-sm text-text-secondary tabular-nums shrink-0">—</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="sidebar-label px-3 py-2 border-t border-border text-xs text-text-secondary flex items-center justify-between">
+        <span class="truncate">Sample runs</span>
+        <span class="font-mono text-text-label">v0.4</span>
+      </div>
+    </aside>
+
+    <!-- 2. Main Shell -->
+    <div class="flex-1 min-w-0 flex flex-col min-h-screen bg-canvas">
+
+      <!-- Top Bar (44px) -->
+      <header class="h-topbar shrink-0 px-4 border-b border-border bg-canvas flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2 min-w-0">
+          <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-sm min-w-0">
+            <span class="text-text-secondary">Experiments</span>
+            <span class="text-status-muted">/</span>
+            <span class="font-mono text-text-primary font-medium truncate">pima-diabetes</span>
+          </nav>
+          <span class="text-border">|</span>
+          <div id="run-status-pill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-panel border border-status-warn/50 text-xs font-medium text-status-warn shrink-0">
+            <span id="run-status-dot" class="w-1.5 h-1.5 rounded-full bg-status-warn"></span>
+            <span id="run-status-text">Paused · Awaiting approval</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <div id="cancel-confirm-bar" hidden class="flex items-center gap-2 px-2.5 py-1 rounded bg-panel border border-status-err/50 text-xs">
+            <span class="text-text-primary">Cancel paused run?</span>
+            <button id="cancel-keep-btn" type="button" class="px-2 py-0.5 rounded bg-input border border-border text-text-label hover:text-text-primary hover:bg-hover">
+              Keep paused
+            </button>
+            <button id="cancel-confirm-btn" type="button" class="px-2 py-0.5 rounded bg-status-err text-on-accent font-medium hover:opacity-90">
+              Confirm cancel
+            </button>
+          </div>
+
+          <button
+            id="cancel-run-btn"
+            type="button"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-input border border-border text-sm text-text-label hover:text-status-err hover:border-status-err/50 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <span class="material-symbols-outlined text-sm" aria-hidden="true">stop_circle</span>
+            <span>Cancel run</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Compact Statistics Strip -->
+      <section aria-label="Experiment metrics" class="shrink-0 bg-panel border-b border-border grid grid-cols-4 divide-x divide-border">
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Elapsed time</span>
+          <span class="font-mono text-sm font-medium text-text-primary tabular-nums shrink-0">00m 09s</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">LLM calls</span>
+          <span class="font-mono text-sm font-medium text-text-primary tabular-nums shrink-0">2</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Improvement iteration</span>
+          <span class="font-mono text-sm font-medium text-text-primary tabular-nums shrink-0">1 / 5</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Best CV score</span>
+          <span class="font-mono text-sm font-medium text-text-secondary tabular-nums shrink-0">— <span class="font-sans text-xs font-normal">Recall</span></span>
+        </div>
+      </section>
+
+      <!-- Main Split Workspace -->
+      <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- LEFT: Agent Activity Timeline (380px) -->
+        <section aria-label="Agent activity" class="w-full lg:w-[380px] shrink-0 bg-panel border-b lg:border-b-0 lg:border-r border-border flex flex-col min-h-0">
+          <div class="px-4 py-2.5 border-b border-border flex items-center justify-between shrink-0">
+            <h1 class="text-xs font-medium text-text-label uppercase tracking-wider">Agent activity</h1>
+            <span class="font-mono text-xs text-status-warn">Blocked at Validator</span>
+          </div>
+
+          <div class="flex-1 overflow-y-auto table-scroll p-4">
+            <ol class="relative flex flex-col gap-0">
+
+              <li class="pb-2 flex items-center justify-between">
+                <span class="font-mono text-xs font-medium text-text-primary">ITERATION 1</span>
+                <span class="font-mono text-xs text-status-warn">Awaiting human input</span>
+              </li>
+
+              <!-- 1. Analyst (Completed) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-ok border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Analyst</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 1</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">4.1s</span>
+                    <span class="text-xs text-status-ok">Completed</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Target Outcome · Binary classification · Recall</p>
+              </li>
+
+              <!-- 2. Validator (Paused / Awaiting Approval) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-warn border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Validator</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-status-warn/50 text-status-warn">Iter 1</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-primary tabular-nums">5.2s</span>
+                    <span id="validator-state-label" class="text-xs text-status-warn font-medium">Paused</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-status-warn truncate">49 outliers detected across 3 columns</p>
+              </li>
+
+              <!-- Remaining Pending Stages -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-input border border-border" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-text-secondary truncate">Coder</span>
+                  <span class="text-xs text-text-secondary">Pending</span>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Awaiting dataset row decision</p>
+              </li>
+
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-input border border-border" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-text-secondary truncate">Dependency Setup</span>
+                  <span class="text-xs text-text-secondary">Pending</span>
+                </div>
+              </li>
+
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-input border border-border" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-text-secondary truncate">Code Execution</span>
+                  <span class="text-xs text-text-secondary">Pending</span>
+                </div>
+              </li>
+
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-input border border-border" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-text-secondary truncate">Diagnose</span>
+                  <span class="text-xs text-text-secondary">Pending</span>
+                </div>
+              </li>
+
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-input border border-border" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-text-secondary truncate">Improve</span>
+                  <span class="text-xs text-text-secondary">Pending</span>
+                </div>
+              </li>
+
+              <li class="relative pl-6 pb-1 ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-input border border-border" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-text-secondary truncate">Finalize</span>
+                  <span class="text-xs text-text-secondary">Pending</span>
+                </div>
+              </li>
+
+            </ol>
+          </div>
+        </section>
+
+        <!-- RIGHT: Human Approval Panel + Execution Details -->
+        <section aria-label="Execution details and outlier approval" class="flex-1 min-w-0 bg-canvas flex flex-col min-h-0">
+
+          <!-- Outlier Approval Panel -->
+          <div id="approval-panel" class="shrink-0 bg-panel border-b border-border p-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="material-symbols-outlined text-status-warn shrink-0" aria-hidden="true">warning</span>
+                <h2 class="text-md font-semibold text-text-primary truncate">Outlier approval required</h2>
+              </div>
+              <span class="font-mono text-xs text-text-secondary shrink-0">49 rows flagged (6.4% of 768)</span>
+            </div>
+
+            <p class="mt-2.5 text-sm text-text-label">
+              Validator detected extreme values that may skew linear model coefficients and scaling. Choose whether to drop flagged rows before code generation.
+            </p>
+
+            <!-- Affected Columns Table -->
+            <div class="mt-3 border border-border rounded bg-canvas overflow-hidden">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-border bg-input text-xs text-text-secondary uppercase tracking-wider">
+                    <th class="px-3 py-1.5 font-medium">Column</th>
+                    <th class="px-3 py-1.5 font-medium text-right">Outliers</th>
+                    <th class="px-3 py-1.5 font-medium">Detection threshold</th>
+                    <th class="px-3 py-1.5 font-medium text-right">Max observed</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border font-mono text-sm">
+                  <tr>
+                    <td class="px-3 py-1.5 text-text-primary">Insulin</td>
+                    <td class="px-3 py-1.5 text-right text-status-warn tabular-nums">34</td>
+                    <td class="px-3 py-1.5 text-text-label">&gt; 318.0 (IQR 1.5×)</td>
+                    <td class="px-3 py-1.5 text-right text-text-secondary tabular-nums">846.0</td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-1.5 text-text-primary">SkinThickness</td>
+                    <td class="px-3 py-1.5 text-right text-status-warn tabular-nums">9</td>
+                    <td class="px-3 py-1.5 text-text-label">&gt; 61.5 (IQR 1.5×)</td>
+                    <td class="px-3 py-1.5 text-right text-text-secondary tabular-nums">99.0</td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-1.5 text-text-primary">BMI</td>
+                    <td class="px-3 py-1.5 text-right text-status-warn tabular-nums">6</td>
+                    <td class="px-3 py-1.5 text-text-label">&gt; 50.2 (Z-score &gt; 3.0)</td>
+                    <td class="px-3 py-1.5 text-right text-text-secondary tabular-nums">67.1</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Approval Actions -->
+            <div id="approval-actions" class="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <span class="text-xs text-text-secondary">Execution will resume immediately from <span class="font-mono text-text-label">Coder (Iter 1)</span>.</span>
+              <div class="flex items-center gap-2">
+                <button
+                  id="keep-rows-btn"
+                  type="button"
+                  class="px-3 py-1.5 rounded bg-input border border-border text-sm font-medium text-text-primary hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                  Keep all rows (768)
+                </button>
+                <button
+                  id="approve-removal-btn"
+                  type="button"
+                  class="px-3 py-1.5 rounded bg-accent text-on-accent text-sm font-medium hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                  Approve removal (719 rows)
+                </button>
+              </div>
+            </div>
+
+            <div id="approval-decision-banner" hidden class="mt-3 px-3 py-2 rounded bg-input border border-status-ok/50 text-sm text-status-ok flex items-center justify-between">
+              <span id="approval-decision-text"></span>
+              <span class="font-mono text-xs text-text-secondary">Resuming Coder…</span>
+            </div>
+          </div>
+
+          <!-- Tabs Header -->
+          <div class="px-4 border-b border-border bg-panel flex items-center justify-between gap-4 shrink-0">
+            <div role="tablist" aria-label="Execution detail views" class="flex items-center gap-1 -mb-px">
+              <button type="button" role="tab" data-tab="activity" aria-selected="false" class="exec-tab px-3 py-2.5 text-sm font-medium border-b-2 border-transparent text-text-secondary hover:text-text-primary">Activity</button>
+              <button type="button" role="tab" data-tab="logs" aria-selected="true" class="exec-tab px-3 py-2.5 text-sm font-medium border-b-2 border-accent text-text-primary">Terminal Logs</button>
+              <button type="button" role="tab" data-tab="code" aria-selected="false" class="exec-tab px-3 py-2.5 text-sm font-medium border-b-2 border-transparent text-text-secondary hover:text-text-primary">Generated Code</button>
+              <button type="button" role="tab" data-tab="plan" aria-selected="false" class="exec-tab px-3 py-2.5 text-sm font-medium border-b-2 border-transparent text-text-secondary hover:text-text-primary">Project Plan</button>
+            </div>
+
+            <div id="logs-controls" class="flex items-center gap-3">
+              <label class="inline-flex items-center gap-1.5 text-xs text-text-label cursor-pointer select-none">
+                <input id="autoscroll-toggle" type="checkbox" checked class="rounded-sm bg-input border-border text-accent focus:ring-accent focus:ring-offset-0 w-3.5 h-3.5">
+                <span>Auto-scroll</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Tab 1: Activity -->
+          <div id="panel-activity" role="tabpanel" hidden class="flex-1 min-h-0 overflow-y-auto table-scroll p-4">
+            <div class="border border-border rounded bg-panel overflow-hidden">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-border bg-input text-xs text-text-secondary uppercase tracking-wider">
+                    <th class="px-3 py-2 font-medium">Time</th>
+                    <th class="px-3 py-2 font-medium">Agent</th>
+                    <th class="px-3 py-2 font-medium">Event</th>
+                    <th class="px-3 py-2 font-medium text-right">Duration</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border text-sm">
+                  <tr>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:04:12</td>
+                    <td class="px-3 py-2 font-medium text-text-primary">Analyst</td>
+                    <td class="px-3 py-2 text-text-label">Inferred binary classification on <span class="font-mono text-text-primary">Outcome</span>; metric Recall.</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary text-right">4.1s</td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:04:17</td>
+                    <td class="px-3 py-2 font-medium text-status-warn">Validator</td>
+                    <td class="px-3 py-2 text-status-warn">Paused execution: 49 statistical outliers detected; awaiting user approval.</td>
+                    <td class="px-3 py-2 font-mono text-xs text-status-warn text-right">5.2s</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tab 2: Terminal Logs (Default Active) -->
+          <div id="panel-logs" role="tabpanel" class="flex-1 min-h-0 flex flex-col bg-canvas">
+            <div id="terminal-output" class="flex-1 overflow-y-auto table-scroll p-4 font-mono text-sm leading-relaxed space-y-1">
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:10.012</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">Initializing experiment <span class="text-text-primary">pima-diabetes</span> (provider=openai, model=gpt-4.1)</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:12.104</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Analyst] Loaded diabetes.csv (768 rows, 9 columns). Inferred target=<span class="text-text-primary">Outcome</span>, metric=<span class="text-text-primary">recall</span>.</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:15.882</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Validator] Running IQR (1.5×) and Z-score (&gt;3.0) outlier checks on numeric features...</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:16.904</span>
+                <span class="text-status-warn shrink-0 w-16">[WARN]</span>
+                <span class="text-status-warn">[Validator] Outlier counts: Insulin=34 (&gt;318.0), SkinThickness=9 (&gt;61.5), BMI=6 (&gt;50.2).</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:17.210</span>
+                <span class="text-status-warn shrink-0 min-w-[68px]">[PAUSE]</span>
+                <span class="text-status-warn">[Validator] Graph paused at human_approval_gate(outliers). Waiting for Keep or Remove decision.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: Generated Code -->
+          <div id="panel-code" role="tabpanel" hidden class="flex-1 min-h-0 overflow-auto table-scroll p-4 text-sm text-text-secondary">
+            <div class="border border-border rounded bg-panel p-4 font-mono text-xs text-text-secondary">
+              # Code generation is queued behind Validator human_approval_gate(outliers).
+            </div>
+          </div>
+
+          <!-- Tab 4: Project Plan -->
+          <div id="panel-plan" role="tabpanel" hidden class="flex-1 min-h-0 overflow-y-auto table-scroll p-4">
+            <div class="border border-border rounded bg-panel p-4 flex flex-col gap-3 max-w-2xl">
+              <h2 class="text-xs font-medium text-text-label uppercase tracking-wider">Inferred Project Plan</h2>
+              <dl class="grid grid-cols-2 gap-y-2 text-sm">
+                <dt class="text-text-secondary">Inferred task</dt>
+                <dd class="font-mono text-text-primary">Binary Classification</dd>
+                <dt class="text-text-secondary">Target column</dt>
+                <dd class="font-mono text-accent">Outcome</dd>
+                <dt class="text-text-secondary">Evaluation metric</dt>
+                <dd class="font-mono text-text-primary">Recall (5-fold StratifiedCV)</dd>
+                <dt class="text-text-secondary">Candidate models</dt>
+                <dd class="font-mono text-text-primary">LogisticRegression, DecisionTree, LightGBM</dd>
+              </dl>
+            </div>
+          </div>
+
+        </section>
+
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('sidebar');
+      const sidebarHeader = document.getElementById('sidebar-header');
+      const sidebarLogoLink = document.getElementById('sidebar-logo-link');
+      const toggleBtn = document.getElementById('sidebar-toggle');
+      const labels = document.querySelectorAll('.sidebar-label');
+      const navLinks = document.querySelectorAll('.sidebar-nav-link');
+      const brand = document.getElementById('sidebar-brand');
+
+      toggleBtn.addEventListener('click', () => {
+        const expanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+        const collapsed = expanded;
+        toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        toggleBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        toggleBtn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        sidebar.classList.toggle('w-sidebar', !collapsed);
+        sidebar.classList.toggle('w-sidebar-sm', collapsed);
+        if (sidebarHeader) {
+          sidebarHeader.classList.toggle('h-topbar', !collapsed);
+          sidebarHeader.classList.toggle('px-3', !collapsed);
+          sidebarHeader.classList.toggle('justify-between', !collapsed);
+          sidebarHeader.classList.toggle('py-2.5', collapsed);
+          sidebarHeader.classList.toggle('px-0', collapsed);
+          sidebarHeader.classList.toggle('flex-col', collapsed);
+          sidebarHeader.classList.toggle('justify-center', collapsed);
+          sidebarHeader.classList.toggle('gap-2', collapsed);
+        }
+        if (sidebarLogoLink) {
+          sidebarLogoLink.classList.toggle('gap-2', !collapsed);
+          sidebarLogoLink.classList.toggle('justify-center', collapsed);
+        }
+        brand.hidden = collapsed;
+        labels.forEach(el => { el.hidden = collapsed; });
+        navLinks.forEach(link => {
+          link.classList.toggle('gap-2', !collapsed);
+          link.classList.toggle('px-2', !collapsed);
+          link.classList.toggle('justify-center', collapsed);
+          link.classList.toggle('px-0', collapsed);
+        });
+      });
+
+      const tabs = document.querySelectorAll('.exec-tab');
+      const panels = {
+        activity: document.getElementById('panel-activity'),
+        logs: document.getElementById('panel-logs'),
+        code: document.getElementById('panel-code'),
+        plan: document.getElementById('panel-plan'),
+      };
+      const logsControls = document.getElementById('logs-controls');
+
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          const target = tab.dataset.tab;
+          tabs.forEach(t => {
+            const active = t.dataset.tab === target;
+            t.setAttribute('aria-selected', String(active));
+            t.classList.toggle('border-accent', active);
+            t.classList.toggle('text-text-primary', active);
+            t.classList.toggle('border-transparent', !active);
+            t.classList.toggle('text-text-secondary', !active);
+          });
+          Object.entries(panels).forEach(([key, panel]) => {
+            panel.hidden = key !== target;
+          });
+          logsControls.hidden = target !== 'logs';
+        });
+      });
+
+      const keepRowsBtn = document.getElementById('keep-rows-btn');
+      const approveRemovalBtn = document.getElementById('approve-removal-btn');
+      const approvalActions = document.getElementById('approval-actions');
+      const decisionBanner = document.getElementById('approval-decision-banner');
+      const decisionText = document.getElementById('approval-decision-text');
+      const statusText = document.getElementById('run-status-text');
+      const statusDot = document.getElementById('run-status-dot');
+      const statusPill = document.getElementById('run-status-pill');
+      const validatorState = document.getElementById('validator-state-label');
+
+      function applyDecision(message) {
+        approvalActions.hidden = true;
+        decisionBanner.hidden = false;
+        decisionText.textContent = message;
+        statusText.textContent = 'Running · Iteration 1';
+        statusDot.classList.remove('bg-status-warn');
+        statusDot.classList.add('bg-accent');
+        statusPill.classList.remove('border-status-warn/50', 'text-status-warn');
+        statusPill.classList.add('border-border', 'text-text-primary');
+        validatorState.textContent = 'Completed';
+        validatorState.classList.remove('text-status-warn');
+        validatorState.classList.add('text-status-ok');
+        setTimeout(() => {
+          window.location.href = '../active-experiment/ActiveExperiment.html?resumed=1';
+        }, 600);
+      }
+
+      keepRowsBtn.addEventListener('click', () => applyDecision('Kept all 768 rows.'));
+      approveRemovalBtn.addEventListener('click', () => applyDecision('Approved removal of 49 outlier rows (719 rows retained).'));
+
+      const cancelBtn = document.getElementById('cancel-run-btn');
+      const confirmBar = document.getElementById('cancel-confirm-bar');
+      const cancelKeepBtn = document.getElementById('cancel-keep-btn');
+      const confirmBtn = document.getElementById('cancel-confirm-btn');
+
+      cancelBtn.addEventListener('click', () => {
+        cancelBtn.hidden = true;
+        confirmBar.hidden = false;
+      });
+      cancelKeepBtn.addEventListener('click', () => {
+        confirmBar.hidden = true;
+        cancelBtn.hidden = false;
+      });
+      confirmBtn.addEventListener('click', () => {
+        confirmBar.hidden = true;
+        statusText.textContent = 'Cancelled · Iteration 1';
+        statusDot.classList.remove('bg-status-warn', 'bg-accent');
+        statusDot.classList.add('bg-status-err');
+        statusPill.classList.remove('border-status-warn/50', 'text-status-warn');
+        statusPill.classList.add('border-status-err/50', 'text-status-err');
+      });
+    })();
+  </script>
+</body>
+</html>

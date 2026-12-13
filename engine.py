@@ -110,7 +110,7 @@ def initialize_llms(
 
     llm = create_llm(
         **llm_config,
-        max_tokens=None if provider== "openrouter" else 2048
+        max_tokens=None if provider== "openrouter" else 8192
     )
 
     coder_model = create_llm(

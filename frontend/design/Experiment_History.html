@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IteraML — Experiment History</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'canvas': '#0B0C0E',
+            'panel': '#111215',
+            'input': '#16181C',
+            'hover': '#1A1C21',
+            'border': '#23262C',
+            'text-primary': '#E6E7E9',
+            'text-secondary': '#9CA3AF',
+            'text-label': '#B8BEC8',
+            'accent': '#5E6AD2',
+            'accent-hover': '#6B77E0',
+            'accent-text': '#939DF5',
+            'on-accent': '#FFFFFF',
+            'status-ok': '#3FB950',
+            'status-warn': '#D29922',
+            'status-err': '#F85149',
+            'status-muted': '#484F58',
+          },
+          fontFamily: {
+            'sans': ['"Inter"', 'sans-serif'],
+            'mono': ['"JetBrains Mono"', 'monospace'],
+          },
+          fontSize: {
+            'xs': ['11px', { lineHeight: '16px' }],
+            'sm': ['12px', { lineHeight: '16px' }],
+            'base': ['13px', { lineHeight: '18px' }],
+            'md': ['14px', { lineHeight: '20px' }],
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '6px',
+            'full': '9999px',
+          },
+          spacing: {
+            '1': '4px',
+            '2': '8px',
+            '3': '12px',
+            '4': '16px',
+            '5': '20px',
+            '6': '24px',
+            'sidebar': '220px',
+            'sidebar-sm': '52px',
+            'topbar': '44px',
+            'row': '32px',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,300,0,0&display=block" rel="stylesheet">
+  <style>
+    html, body {
+      font-family: "Inter", sans-serif;
+      font-size: 13px;
+      background-color: #0B0C0E;
+      color: #E6E7E9;
+    }
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      font-size: 16px;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+    .table-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: #363B44 #111215;
+    }
+    .table-scroll::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .table-scroll::-webkit-scrollbar-track {
+      background: #111215;
+    }
+    .table-scroll::-webkit-scrollbar-thumb {
+      background-color: #363B44;
+      border-radius: 4px;
+      border: 2px solid #111215;
+    }
+    .table-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: #4A515D;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-sans text-base antialiased selection:bg-accent selection:text-on-accent overflow-x-hidden">
+
+  <div class="min-h-screen w-full flex bg-canvas overflow-x-hidden">
+
+    <!-- 1. Left Sidebar (220px, collapsible to 52px) -->
+    <aside id="sidebar" class="min-h-screen w-sidebar shrink-0 bg-panel border-r border-border flex flex-col justify-between">
+      <div class="flex flex-col">
+        <!-- Wordmark & Collapse Button -->
+        <div id="sidebar-header" class="h-topbar px-3 border-b border-border flex items-center justify-between">
+          <a id="sidebar-logo-link" href="../main-workspace-v2/MainWorkspaceV2.html" title="IteraML" class="flex items-center gap-2 min-w-0">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" class="shrink-0 text-accent">
+              <rect x="1.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="9.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="1.5" y="9.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <path d="M9.5 12H14.5M12 9.5V14.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/>
+            </svg>
+            <span id="sidebar-brand" class="font-sans font-semibold text-md text-text-primary tracking-tight truncate">IteraML</span>
+          </a>
+          <button
+            id="sidebar-toggle"
+            type="button"
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            aria-expanded="true"
+            class="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent shrink-0"
+          >
+            <span class="material-symbols-outlined">dock_to_right</span>
+          </button>
+        </div>
+
+        <!-- Primary Navigation (Experiments active) -->
+        <nav aria-label="Main navigation" class="p-2 flex flex-col gap-1 border-b border-border">
+          <a
+            href="../main-workspace-v2/MainWorkspaceV2.html"
+            title="Workspace"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover"
+          >
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">terminal</span>
+            <span class="sidebar-label truncate">Workspace</span>
+          </a>
+          <a
+            href="../experiment-history/ExperimentHistory.html"
+            title="Experiments"
+            aria-current="page"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded bg-input border border-border text-text-primary font-medium"
+          >
+            <span class="material-symbols-outlined text-accent shrink-0" aria-hidden="true">science</span>
+            <span class="sidebar-label truncate">Experiments</span>
+          </a>
+          <a
+            href="../settings/Settings.html"
+            title="Settings"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover"
+          >
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">tune</span>
+            <span class="sidebar-label truncate">Settings</span>
+          </a>
+        </nav>
+
+        <!-- Recent Runs -->
+        <div class="sidebar-label p-3 flex flex-col gap-2">
+          <span class="font-sans text-xs font-medium text-text-secondary uppercase tracking-wider">Recent runs</span>
+          <ul class="flex flex-col gap-1">
+            <li>
+              <a href="../experiment-results/ExperimentResults.html" class="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-hover text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                  <span class="font-mono text-sm text-text-primary truncate">titanic-survival</span>
+                </span>
+                <span class="font-mono text-sm text-text-secondary tabular-nums shrink-0">0.84</span>
+              </a>
+            </li>
+            <li>
+              <a href="../experiment-results/ExperimentResults.html" class="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-hover text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                  <span class="font-mono text-sm text-text-primary truncate">pima-diabetes</span>
+                </span>
+                <span class="font-mono text-sm text-text-secondary tabular-nums shrink-0">0.83</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="sidebar-label px-3 py-2 border-t border-border text-xs text-text-secondary flex items-center justify-between">
+        <span class="truncate">Sample runs</span>
+        <span class="font-mono text-text-label">v0.4</span>
+      </div>
+    </aside>
+
+    <!-- 2. Main Shell -->
+    <div class="flex-1 min-w-0 flex flex-col min-h-screen bg-canvas">
+
+      <!-- Header -->
+      <header class="px-4 py-2.5 border-b border-border bg-canvas flex items-center justify-between gap-4 shrink-0">
+        <div class="flex flex-col gap-0.5 min-w-0">
+          <h1 class="text-md font-semibold text-text-primary tracking-tight">Experiments</h1>
+          <p class="text-xs text-text-secondary truncate">Manage and review machine learning experiments.</p>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="nav-feedback" hidden class="font-mono text-xs text-accent-text px-2 py-1 rounded bg-panel border border-border"></span>
+          <button
+            type="button"
+            onclick="window.location.href='../main-workspace-v2-empty/MainWorkspaceV2Empty.html'"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent hover:bg-accent-hover text-sm font-medium text-on-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <span class="material-symbols-outlined text-sm" aria-hidden="true">add</span>
+            <span>New experiment</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Compact Summary Strip (5 metrics) -->
+      <section aria-label="Experiment counts" class="shrink-0 bg-panel border-b border-border grid grid-cols-5 divide-x divide-border">
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Total experiments</span>
+          <span id="count-total" class="font-mono text-sm font-medium text-text-primary tabular-nums shrink-0">10</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Running</span>
+          <span id="count-running" class="font-mono text-sm font-medium text-accent-text tabular-nums shrink-0">1</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Completed</span>
+          <span id="count-completed" class="font-mono text-sm font-medium text-status-ok tabular-nums shrink-0">6</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Failed</span>
+          <span id="count-failed" class="font-mono text-sm font-medium text-status-err tabular-nums shrink-0">1</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Awaiting approval</span>
+          <span id="count-paused" class="font-mono text-sm font-medium text-status-warn tabular-nums shrink-0">1</span>
+        </div>
+      </section>
+
+      <!-- Toolbar: Search, Filters, Sort -->
+      <div class="px-4 py-2.5 border-b border-border bg-panel flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+          <!-- Search -->
+          <div class="relative w-64 min-w-0">
+            <span class="material-symbols-outlined text-text-secondary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+            <input
+              id="search-input"
+              type="text"
+              placeholder="Search experiment or dataset…"
+              aria-label="Search by experiment name or dataset"
+              class="w-full pl-8 pr-3 py-1 rounded bg-input border border-border text-sm text-text-primary placeholder:text-text-secondary focus:border-accent focus:ring-0 focus:outline-none"
+            >
+          </div>
+
+          <!-- Filter: Status -->
+          <select id="filter-status" aria-label="Filter by execution status" class="px-2.5 py-1 rounded bg-input border border-border text-sm text-text-label focus:border-accent focus:ring-0 focus:outline-none">
+            <option value="all">Status: All</option>
+            <option value="running">Running</option>
+            <option value="awaiting_approval">Awaiting approval</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+
+          <!-- Filter: Task type -->
+          <select id="filter-task" aria-label="Filter by task type" class="px-2.5 py-1 rounded bg-input border border-border text-sm text-text-label focus:border-accent focus:ring-0 focus:outline-none">
+            <option value="all">Task: All</option>
+            <option value="Classification">Classification</option>
+            <option value="Regression">Regression</option>
+          </select>
+
+          <!-- Filter: Provider -->
+          <select id="filter-provider" aria-label="Filter by LLM provider" class="px-2.5 py-1 rounded bg-input border border-border text-sm text-text-label focus:border-accent focus:ring-0 focus:outline-none">
+            <option value="all">Provider: All</option>
+            <option value="OpenAI">OpenAI</option>
+            <option value="Ollama">Ollama</option>
+            <option value="Groq">Groq</option>
+            <option value="OpenRouter">OpenRouter</option>
+          </select>
+        </div>
+
+        <!-- Sort -->
+        <div class="flex items-center gap-2 shrink-0">
+          <label for="sort-select" class="text-xs text-text-secondary">Sort:</label>
+          <select id="sort-select" class="px-2.5 py-1 rounded bg-input border border-border text-sm text-text-label focus:border-accent focus:ring-0 focus:outline-none">
+            <option value="created_desc">Creation date (newest)</option>
+            <option value="duration_desc">Duration (longest)</option>
+            <option value="score_desc">Evaluation score (highest)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Main Experiment Table -->
+      <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="flex-1 overflow-auto table-scroll">
+          <table class="w-full text-left border-collapse min-w-[1040px]">
+            <thead class="sticky top-0 z-10 bg-panel border-b border-border text-xs text-text-secondary uppercase tracking-wider">
+              <tr>
+                <th class="px-4 py-2 font-medium">Experiment</th>
+                <th class="px-3 py-2 font-medium">Dataset</th>
+                <th class="px-3 py-2 font-medium">Task</th>
+                <th class="px-3 py-2 font-medium">Status</th>
+                <th class="px-3 py-2 font-medium">Best model</th>
+                <th class="px-3 py-2 font-medium text-right">CV score</th>
+                <th class="px-3 py-2 font-medium">Provider / Model</th>
+                <th class="px-3 py-2 font-medium text-right">Duration</th>
+                <th class="px-3 py-2 font-medium text-right">Created</th>
+                <th class="px-3 py-2 font-medium text-right w-10"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody id="experiments-tbody" class="divide-y divide-border text-sm">
+              <!-- Populated by script -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Pagination Footer -->
+        <footer class="shrink-0 px-4 py-2 border-t border-border bg-panel flex items-center justify-between gap-4 text-xs">
+          <span id="pagination-info" class="text-text-secondary font-mono">Showing 1–8 of 10 experiments</span>
+          <div class="flex items-center gap-1">
+            <button id="prev-page-btn" type="button" class="px-2 py-1 rounded bg-input border border-border text-text-label hover:text-text-primary hover:bg-hover disabled:opacity-40">Previous</button>
+            <button id="page-1-btn" type="button" class="px-2.5 py-1 rounded bg-input border border-accent text-text-primary font-mono font-medium">1</button>
+            <button id="page-2-btn" type="button" class="px-2.5 py-1 rounded bg-canvas border border-border text-text-secondary hover:text-text-primary font-mono">2</button>
+            <button id="next-page-btn" type="button" class="px-2 py-1 rounded bg-input border border-border text-text-label hover:text-text-primary hover:bg-hover disabled:opacity-40">Next</button>
+          </div>
+        </footer>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('sidebar');
+      const sidebarHeader = document.getElementById('sidebar-header');
+      const sidebarLogoLink = document.getElementById('sidebar-logo-link');
+      const toggleBtn = document.getElementById('sidebar-toggle');
+      const labels = document.querySelectorAll('.sidebar-label');
+      const navLinks = document.querySelectorAll('.sidebar-nav-link');
+      const brand = document.getElementById('sidebar-brand');
+
+      toggleBtn.addEventListener('click', () => {
+        const expanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+        const collapsed = expanded;
+        toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        toggleBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        toggleBtn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        sidebar.classList.toggle('w-sidebar', !collapsed);
+        sidebar.classList.toggle('w-sidebar-sm', collapsed);
+        if (sidebarHeader) {
+          sidebarHeader.classList.toggle('h-topbar', !collapsed);
+          sidebarHeader.classList.toggle('px-3', !collapsed);
+          sidebarHeader.classList.toggle('justify-between', !collapsed);
+          sidebarHeader.classList.toggle('py-2.5', collapsed);
+          sidebarHeader.classList.toggle('px-0', collapsed);
+          sidebarHeader.classList.toggle('flex-col', collapsed);
+          sidebarHeader.classList.toggle('justify-center', collapsed);
+          sidebarHeader.classList.toggle('gap-2', collapsed);
+        }
+        if (sidebarLogoLink) {
+          sidebarLogoLink.classList.toggle('gap-2', !collapsed);
+          sidebarLogoLink.classList.toggle('justify-center', collapsed);
+        }
+        brand.hidden = collapsed;
+        labels.forEach(el => { el.hidden = collapsed; });
+        navLinks.forEach(link => {
+          link.classList.toggle('gap-2', !collapsed);
+          link.classList.toggle('px-2', !collapsed);
+          link.classList.toggle('justify-center', collapsed);
+          link.classList.toggle('px-0', collapsed);
+        });
+      });
+
+      const experiments = [
+        { id: 'exp-1', name: 'pima-diabetes-recall', dataset: 'diabetes.csv', task: 'Classification', status: 'running', bestModel: 'LogisticRegression', metric: 'Recall', score: 0.784, provider: 'OpenAI', llm: 'gpt-4.1', durationSec: 102, duration: '01m 42s', createdOrder: 10, createdAt: 'Today, 09:04' },
+        { id: 'exp-2', name: 'housing-outliers-check', dataset: 'california_housing.csv', task: 'Regression', status: 'awaiting_approval', bestModel: '—', metric: 'RMSE', score: null, provider: 'OpenAI', llm: 'gpt-4.1', durationSec: 9, duration: '00m 09s', createdOrder: 9, createdAt: 'Today, 08:51' },
+        { id: 'exp-3', name: 'pima-diabetes', dataset: 'diabetes.csv', task: 'Classification', status: 'completed', bestModel: 'LogisticRegression (L2)', metric: 'Recall', score: 0.831, provider: 'OpenAI', llm: 'gpt-4.1', durationSec: 198, duration: '03m 18s', createdOrder: 8, createdAt: 'Yesterday, 18:22' },
+        { id: 'exp-4', name: 'titanic-survival', dataset: 'titanic.csv', task: 'Classification', status: 'completed', bestModel: 'LightGBMClassifier', metric: 'ROC-AUC', score: 0.842, provider: 'OpenRouter', llm: 'claude-3.7-sonnet', durationSec: 254, duration: '04m 14s', createdOrder: 7, createdAt: 'Yesterday, 14:10' },
+        { id: 'exp-5', name: 'ames-housing-price', dataset: 'housing_train.csv', task: 'Regression', status: 'completed', bestModel: 'XGBRegressor', metric: 'R²', score: 0.912, provider: 'Groq', llm: 'llama-3.3-70b', durationSec: 165, duration: '02m 45s', createdOrder: 6, createdAt: 'Dec 09, 16:40' },
+        { id: 'exp-6', name: 'palmer-penguins-species', dataset: 'penguins.csv', task: 'Classification', status: 'completed', bestModel: 'RandomForestClassifier', metric: 'F1-Macro', score: 0.985, provider: 'Ollama', llm: 'qwen2.5-coder:14b', durationSec: 118, duration: '01m 58s', createdOrder: 5, createdAt: 'Dec 09, 11:15' },
+        { id: 'exp-7', name: 'titanic-baseline-local', dataset: 'titanic.csv', task: 'Classification', status: 'failed', bestModel: '—', metric: 'Accuracy', score: null, provider: 'Ollama', llm: 'llama3.1:8b', durationSec: 47, duration: '00m 47s', createdOrder: 4, createdAt: 'Dec 08, 19:05' },
+        { id: 'exp-8', name: 'housing-median-value', dataset: 'california_housing.csv', task: 'Regression', status: 'completed', bestModel: 'HistGradientBoosting', metric: 'R²', score: 0.838, provider: 'OpenRouter', llm: 'deepseek-r1', durationSec: 312, duration: '05m 12s', createdOrder: 3, createdAt: 'Dec 08, 13:30' },
+        { id: 'exp-9', name: 'penguins-ablation', dataset: 'penguins.csv', task: 'Classification', status: 'cancelled', bestModel: 'LogisticRegression', metric: 'F1-Macro', score: 0.941, provider: 'Groq', llm: 'mixtral-8x7b', durationSec: 64, duration: '01m 04s', createdOrder: 2, createdAt: 'Dec 07, 17:48' },
+        { id: 'exp-10', name: 'pima-feature-sweep', dataset: 'diabetes.csv', task: 'Classification', status: 'completed', bestModel: 'GradientBoosting', metric: 'Recall', score: 0.806, provider: 'OpenAI', llm: 'gpt-4o-mini', durationSec: 210, duration: '03m 30s', createdOrder: 1, createdAt: 'Dec 07, 10:12' },
+      ];
+
+      const statusMeta = {
+        running: { label: 'Running', dot: 'bg-accent', text: 'text-accent-text', target: 'Active Experiment', href: '../active-experiment/ActiveExperiment.html' },
+        awaiting_approval: { label: 'Awaiting approval', dot: 'bg-status-warn', text: 'text-status-warn', target: 'Active Experiment (Paused)', href: '../active-experiment-paused/ActiveExperimentPaused.html' },
+        completed: { label: 'Completed', dot: 'bg-status-ok', text: 'text-status-ok', target: 'Experiment Results', href: '../experiment-results/ExperimentResults.html' },
+        failed: { label: 'Failed', dot: 'bg-status-err', text: 'text-status-err', target: 'Active Experiment (Logs)', href: '../active-experiment/ActiveExperiment.html' },
+        cancelled: { label: 'Cancelled', dot: 'bg-status-muted', text: 'text-text-secondary', target: 'Active Experiment (Logs)', href: '../active-experiment/ActiveExperiment.html' },
+      };
+
+      let currentPage = 1;
+      const pageSize = 8;
+      let openMenuId = null;
+
+      const tbody = document.getElementById('experiments-tbody');
+      const searchInput = document.getElementById('search-input');
+      const filterStatus = document.getElementById('filter-status');
+      const filterTask = document.getElementById('filter-task');
+      const filterProvider = document.getElementById('filter-provider');
+      const sortSelect = document.getElementById('sort-select');
+      const paginationInfo = document.getElementById('pagination-info');
+      const navFeedback = document.getElementById('nav-feedback');
+
+      function showFeedback(text) {
+        navFeedback.textContent = text;
+        navFeedback.hidden = false;
+        setTimeout(() => { navFeedback.hidden = true; }, 2200);
+      }
+
+      function updateCounts() {
+        document.getElementById('count-total').textContent = experiments.length;
+        document.getElementById('count-running').textContent = experiments.filter(e => e.status === 'running').length;
+        document.getElementById('count-completed').textContent = experiments.filter(e => e.status === 'completed').length;
+        document.getElementById('count-failed').textContent = experiments.filter(e => e.status === 'failed').length;
+        document.getElementById('count-paused').textContent = experiments.filter(e => e.status === 'awaiting_approval').length;
+      }
+
+      function getFiltered() {
+        const q = searchInput.value.trim().toLowerCase();
+        const st = filterStatus.value;
+        const tk = filterTask.value;
+        const pr = filterProvider.value;
+        const sort = sortSelect.value;
+
+        let list = experiments.filter(e => {
+          if (q && !e.name.toLowerCase().includes(q) && !e.dataset.toLowerCase().includes(q)) return false;
+          if (st !== 'all' && e.status !== st) return false;
+          if (tk !== 'all' && e.task !== tk) return false;
+          if (pr !== 'all' && e.provider !== pr) return false;
+          return true;
+        });
+
+        list.sort((a, b) => {
+          if (sort === 'duration_desc') return b.durationSec - a.durationSec;
+          if (sort === 'score_desc') return (b.score ?? -1) - (a.score ?? -1);
+          return b.createdOrder - a.createdOrder;
+        });
+        return list;
+      }
+
+      function render() {
+        const list = getFiltered();
+        const total = list.length;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        if (currentPage > totalPages) currentPage = totalPages;
+
+        const start = (currentPage - 1) * pageSize;
+        const pageItems = list.slice(start, start + pageSize);
+
+        tbody.innerHTML = '';
+        pageItems.forEach(exp => {
+          const meta = statusMeta[exp.status];
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-hover cursor-pointer transition-colors';
+          tr.addEventListener('click', (ev) => {
+            if (ev.target.closest('.action-cell')) return;
+            window.location.href = meta.href;
+          });
+
+          const scoreHtml = exp.score !== null
+            ? `<span class="font-mono text-text-primary tabular-nums">${exp.score.toFixed(3)}</span> <span class="text-xs text-text-secondary">${exp.metric}</span>`
+            : `<span class="text-text-secondary">—</span>`;
+
+          tr.innerHTML = `
+            <td class="px-4 py-2 font-mono font-medium text-text-primary whitespace-nowrap">${exp.name}</td>
+            <td class="px-3 py-2 font-mono text-xs text-text-label whitespace-nowrap">${exp.dataset}</td>
+            <td class="px-3 py-2 text-text-label whitespace-nowrap">${exp.task}</td>
+            <td class="px-3 py-2 whitespace-nowrap">
+              <span class="inline-flex items-center gap-1.5 text-xs font-medium ${meta.text}">
+                <span class="w-1.5 h-1.5 rounded-full ${meta.dot} shrink-0" aria-hidden="true"></span>
+                <span>${meta.label}</span>
+              </span>
+            </td>
+            <td class="px-3 py-2 font-mono text-xs text-text-label">${exp.bestModel}</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap">${scoreHtml}</td>
+            <td class="px-3 py-2 text-xs text-text-label whitespace-nowrap">${exp.provider} · <span class="font-mono text-text-secondary">${exp.llm}</span></td>
+            <td class="px-3 py-2 font-mono text-xs text-text-secondary text-right tabular-nums">${exp.duration}</td>
+            <td class="px-3 py-2 text-xs text-text-secondary text-right whitespace-nowrap">${exp.createdAt}</td>
+            <td class="px-3 py-2 text-right relative action-cell">
+              <button type="button" data-menu-btn="${exp.id}" aria-label="Actions for ${exp.name}" class="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-input">
+                <span class="material-symbols-outlined">more_horiz</span>
+              </button>
+              <div data-menu-panel="${exp.id}" ${openMenuId === exp.id ? '' : 'hidden'} class="absolute right-4 top-8 z-20 w-44 rounded bg-panel border border-border py-1 text-left">
+                <button type="button" data-action="view" data-id="${exp.id}" class="w-full px-3 py-1.5 text-xs text-text-primary hover:bg-hover flex items-center gap-2">View experiment</button>
+                <button type="button" data-action="duplicate" data-id="${exp.id}" class="w-full px-3 py-1.5 text-xs text-text-label hover:bg-hover flex items-center gap-2">Duplicate configuration</button>
+                <button type="button" data-action="delete" data-id="${exp.id}" class="w-full px-3 py-1.5 text-xs text-status-err hover:bg-hover flex items-center gap-2">Delete experiment</button>
+              </div>
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+
+        const showStart = total === 0 ? 0 : start + 1;
+        const showEnd = Math.min(start + pageSize, total);
+        paginationInfo.textContent = `Showing ${showStart}–${showEnd} of ${total} experiments`;
+        document.getElementById('prev-page-btn').disabled = currentPage <= 1;
+        document.getElementById('next-page-btn').disabled = currentPage >= totalPages;
+
+        document.querySelectorAll('[data-menu-btn]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.menuBtn;
+            openMenuId = openMenuId === id ? null : id;
+            render();
+          });
+        });
+
+        document.querySelectorAll('[data-action]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.id;
+            const action = btn.dataset.action;
+            const item = experiments.find(x => x.id === id);
+            openMenuId = null;
+            if (action === 'view' && item) {
+              window.location.href = statusMeta[item.status].href;
+              return;
+            } else if (action === 'duplicate' && item) {
+              window.location.href = '../main-workspace-v2/MainWorkspaceV2.html';
+              return;
+            } else if (action === 'delete') {
+              const idx = experiments.findIndex(x => x.id === id);
+              if (idx !== -1) experiments.splice(idx, 1);
+              updateCounts();
+            }
+            render();
+          });
+        });
+      }
+
+      document.addEventListener('click', () => {
+        if (openMenuId !== null) {
+          openMenuId = null;
+          render();
+        }
+      });
+
+      [searchInput, filterStatus, filterTask, filterProvider, sortSelect].forEach(el => {
+        el.addEventListener('input', () => { currentPage = 1; render(); });
+        el.addEventListener('change', () => { currentPage = 1; render(); });
+      });
+
+      document.getElementById('prev-page-btn').addEventListener('click', () => { if (currentPage > 1) { currentPage--; render(); } });
+      document.getElementById('next-page-btn').addEventListener('click', () => { currentPage++; render(); });
+      document.getElementById('page-1-btn').addEventListener('click', () => { currentPage = 1; render(); });
+      document.getElementById('page-2-btn').addEventListener('click', () => { currentPage = 2; render(); });
+
+      updateCounts();
+      render();
+    })();
+  </script>
+</body>
+</html>

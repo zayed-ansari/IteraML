@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IteraML — Settings</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'canvas': '#0B0C0E',
+            'panel': '#111215',
+            'input': '#16181C',
+            'hover': '#1A1C21',
+            'border': '#23262C',
+            'text-primary': '#E6E7E9',
+            'text-secondary': '#9CA3AF',
+            'text-label': '#B8BEC8',
+            'accent': '#5E6AD2',
+            'accent-hover': '#6B77E0',
+            'accent-text': '#939DF5',
+            'on-accent': '#FFFFFF',
+            'status-ok': '#3FB950',
+            'status-warn': '#D29922',
+            'status-err': '#F85149',
+            'status-muted': '#484F58',
+          },
+          fontFamily: {
+            'sans': ['"Inter"', 'sans-serif'],
+            'mono': ['"JetBrains Mono"', 'monospace'],
+          },
+          fontSize: {
+            'xs': ['11px', { lineHeight: '16px' }],
+            'sm': ['12px', { lineHeight: '16px' }],
+            'base': ['13px', { lineHeight: '18px' }],
+            'md': ['14px', { lineHeight: '20px' }],
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '6px',
+            'full': '9999px',
+          },
+          spacing: {
+            '1': '4px',
+            '2': '8px',
+            '3': '12px',
+            '4': '16px',
+            '5': '20px',
+            '6': '24px',
+            'sidebar': '220px',
+            'sidebar-sm': '52px',
+            'topbar': '44px',
+            'row': '32px',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,300,0,0&display=block" rel="stylesheet">
+  <style>
+    html, body {
+      font-family: "Inter", sans-serif;
+      font-size: 13px;
+      background-color: #0B0C0E;
+      color: #E6E7E9;
+    }
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      font-size: 16px;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+    .table-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: #363B44 #111215;
+    }
+    .table-scroll::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .table-scroll::-webkit-scrollbar-track {
+      background: #111215;
+    }
+    .table-scroll::-webkit-scrollbar-thumb {
+      background-color: #363B44;
+      border-radius: 4px;
+      border: 2px solid #111215;
+    }
+    .table-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: #4A515D;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-sans text-base antialiased selection:bg-accent selection:text-on-accent overflow-x-hidden">
+
+  <div class="min-h-screen w-full flex bg-canvas overflow-x-hidden">
+
+    <!-- 1. Left Sidebar (220px, collapsible to 52px) -->
+    <aside id="sidebar" class="min-h-screen w-sidebar shrink-0 bg-panel border-r border-border flex flex-col justify-between">
+      <div class="flex flex-col">
+        <!-- Wordmark & Collapse Button -->
+        <div id="sidebar-header" class="h-topbar px-3 border-b border-border flex items-center justify-between">
+          <a id="sidebar-logo-link" href="../main-workspace-v2/MainWorkspaceV2.html" title="IteraML" class="flex items-center gap-2 min-w-0">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" class="shrink-0 text-accent">
+              <rect x="1.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="9.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="1.5" y="9.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <path d="M9.5 12H14.5M12 9.5V14.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/>
+            </svg>
+            <span id="sidebar-brand" class="font-sans font-semibold text-md text-text-primary tracking-tight truncate">IteraML</span>
+          </a>
+          <button
+            id="sidebar-toggle"
+            type="button"
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            aria-expanded="true"
+            class="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent shrink-0"
+          >
+            <span class="material-symbols-outlined">dock_to_right</span>
+          </button>
+        </div>
+
+        <!-- Primary Navigation (Settings active) -->
+        <nav aria-label="Main navigation" class="p-2 flex flex-col gap-1 border-b border-border">
+          <a
+            href="../main-workspace-v2/MainWorkspaceV2.html"
+            title="Workspace"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover"
+          >
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">terminal</span>
+            <span class="sidebar-label truncate">Workspace</span>
+          </a>
+          <a
+            href="../experiment-history/ExperimentHistory.html"
+            title="Experiments"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover"
+          >
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">science</span>
+            <span class="sidebar-label truncate">Experiments</span>
+          </a>
+          <a
+            href="../settings/Settings.html"
+            title="Settings"
+            aria-current="page"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded bg-input border border-border text-text-primary font-medium"
+          >
+            <span class="material-symbols-outlined text-accent shrink-0" aria-hidden="true">tune</span>
+            <span class="sidebar-label truncate">Settings</span>
+          </a>
+        </nav>
+
+        <!-- Recent Runs -->
+        <div class="sidebar-label p-3 flex flex-col gap-2">
+          <span class="font-sans text-xs font-medium text-text-secondary uppercase tracking-wider">Recent runs</span>
+          <ul class="flex flex-col gap-1">
+            <li>
+              <a href="../experiment-results/ExperimentResults.html" class="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-hover text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                  <span class="font-mono text-sm text-text-primary truncate">titanic-survival</span>
+                </span>
+                <span class="font-mono text-sm text-text-secondary tabular-nums shrink-0">0.84</span>
+              </a>
+            </li>
+            <li>
+              <a href="../experiment-results/ExperimentResults.html" class="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-hover text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                  <span class="font-mono text-sm text-text-primary truncate">pima-diabetes</span>
+                </span>
+                <span class="font-mono text-sm text-text-secondary tabular-nums shrink-0">0.83</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="sidebar-label px-3 py-2 border-t border-border text-xs text-text-secondary flex items-center justify-between">
+        <span class="truncate">Sample config</span>
+        <span class="font-mono text-text-label">v0.4</span>
+      </div>
+    </aside>
+
+    <!-- 2. Main Shell -->
+    <div class="flex-1 min-w-0 flex flex-col min-h-screen bg-canvas">
+
+      <!-- Top Header -->
+      <header class="h-topbar shrink-0 px-6 border-b border-border bg-canvas flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <h1 class="text-md font-semibold text-text-primary tracking-tight">Settings</h1>
+          <span id="unsaved-indicator" hidden class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-panel border border-status-warn/50 text-xs font-medium text-status-warn">
+            <span class="w-1.5 h-1.5 rounded-full bg-status-warn shrink-0" aria-hidden="true"></span>
+            <span>Unsaved changes</span>
+          </span>
+          <span id="saved-indicator" hidden class="inline-flex items-center gap-1 text-xs font-medium text-status-ok">
+            <span class="material-symbols-outlined text-xs" aria-hidden="true">check</span>
+            <span>Saved</span>
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            id="reset-defaults-btn"
+            type="button"
+            class="px-3 py-1 rounded bg-input border border-border text-sm text-text-label hover:text-text-primary hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            Reset Defaults
+          </button>
+          <button
+            id="save-changes-btn"
+            type="button"
+            class="px-3 py-1 rounded bg-accent hover:bg-accent-hover text-sm font-medium text-on-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            Save Changes
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Settings Content -->
+      <main class="flex-1 min-h-0 overflow-y-auto table-scroll px-6 py-5">
+        <div class="max-w-4xl divide-y divide-border">
+
+          <!-- SECTION 1: LLM Providers -->
+          <section aria-labelledby="sec-providers" class="pb-6">
+            <div class="mb-4">
+              <h2 id="sec-providers" class="text-md font-semibold text-text-primary">LLM Providers</h2>
+              <p class="text-xs text-text-secondary mt-0.5">Configure endpoints, credentials, and default models for autonomous agents.</p>
+            </div>
+
+            <div class="border border-border rounded bg-panel divide-y divide-border">
+
+              <!-- Ollama -->
+              <div class="p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-4">
+                  <div class="flex items-center gap-2.5">
+                    <span class="font-medium text-text-primary">Ollama</span>
+                    <span id="status-ollama" class="inline-flex items-center gap-1.5 text-xs text-status-ok">
+                      <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                      <span>Connected · Local</span>
+                    </span>
+                  </div>
+                  <button type="button" data-test-provider="ollama" class="test-conn-btn px-2.5 py-1 rounded bg-input border border-border text-xs text-text-label hover:text-text-primary hover:bg-hover">
+                    Test Connection
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label for="ollama-url" class="text-xs font-medium text-text-label">Server URL</label>
+                    <input
+                      id="ollama-url"
+                      type="url"
+                      value="http://localhost:11434"
+                      class="setting-field px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none"
+                    >
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label for="ollama-model" class="text-xs font-medium text-text-label">Default model</label>
+                    <select id="ollama-model" class="setting-field px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none">
+                      <option value="qwen2.5-coder:14b" selected>qwen2.5-coder:14b</option>
+                      <option value="llama3.1:8b">llama3.1:8b</option>
+                      <option value="deepseek-r1:14b">deepseek-r1:14b</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- OpenAI -->
+              <div class="p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-4">
+                  <div class="flex items-center gap-2.5">
+                    <span class="font-medium text-text-primary">OpenAI</span>
+                    <span id="status-openai" class="inline-flex items-center gap-1.5 text-xs text-status-ok">
+                      <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                      <span>Connected</span>
+                    </span>
+                  </div>
+                  <button type="button" data-test-provider="openai" class="test-conn-btn px-2.5 py-1 rounded bg-input border border-border text-xs text-text-label hover:text-text-primary hover:bg-hover">
+                    Test Connection
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label for="openai-key" class="text-xs font-medium text-text-label">API key</label>
+                    <div class="flex items-center gap-1.5">
+                      <input
+                        id="openai-key"
+                        type="password"
+                        value=""
+                        readonly
+                        class="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-secondary focus:border-accent focus:ring-0 focus:outline-none"
+                      >
+                      <button type="button" data-replace-key="openai" class="replace-key-btn px-2 py-1.5 rounded bg-input border border-border text-xs text-text-label hover:text-text-primary hover:bg-hover shrink-0">Replace</button>
+                      <button type="button" data-remove-key="openai" class="remove-key-btn px-2 py-1.5 rounded bg-input border border-border text-xs text-status-err hover:bg-hover shrink-0">Remove</button>
+                    </div>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label for="openai-model" class="text-xs font-medium text-text-label">Default model</label>
+                    <select id="openai-model" class="setting-field px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none">
+                      <option value="gpt-4.1" selected>gpt-4.1</option>
+                      <option value="gpt-4o">gpt-4o</option>
+                      <option value="gpt-4o-mini">gpt-4o-mini</option>
+                      <option value="o3-mini">o3-mini</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Groq -->
+              <div class="p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-4">
+                  <div class="flex items-center gap-2.5">
+                    <span class="font-medium text-text-primary">Groq</span>
+                    <span id="status-groq" class="inline-flex items-center gap-1.5 text-xs text-status-ok">
+                      <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                      <span>Connected</span>
+                    </span>
+                  </div>
+                  <button type="button" data-test-provider="groq" class="test-conn-btn px-2.5 py-1 rounded bg-input border border-border text-xs text-text-label hover:text-text-primary hover:bg-hover">
+                    Test Connection
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label for="groq-key" class="text-xs font-medium text-text-label">API key</label>
+                    <div class="flex items-center gap-1.5">
+                      <input
+                        id="groq-key"
+                        type="password"
+                        value=""
+                        readonly
+                        class="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-secondary focus:border-accent focus:ring-0 focus:outline-none"
+                      >
+                      <button type="button" data-replace-key="groq" class="replace-key-btn px-2 py-1.5 rounded bg-input border border-border text-xs text-text-label hover:text-text-primary hover:bg-hover shrink-0">Replace</button>
+                      <button type="button" data-remove-key="groq" class="remove-key-btn px-2 py-1.5 rounded bg-input border border-border text-xs text-status-err hover:bg-hover shrink-0">Remove</button>
+                    </div>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label for="groq-model" class="text-xs font-medium text-text-label">Default model</label>
+                    <select id="groq-model" class="setting-field px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none">
+                      <option value="llama-3.3-70b-versatile" selected>llama-3.3-70b-versatile</option>
+                      <option value="mixtral-8x7b-32768">mixtral-8x7b-32768</option>
+                      <option value="gemma2-9b-it">gemma2-9b-it</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- OpenRouter -->
+              <div class="p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-4">
+                  <div class="flex items-center gap-2.5">
+                    <span class="font-medium text-text-primary">OpenRouter</span>
+                    <span id="status-openrouter" class="inline-flex items-center gap-1.5 text-xs text-text-secondary">
+                      <span class="w-1.5 h-1.5 rounded-full bg-status-muted shrink-0" aria-hidden="true"></span>
+                      <span>Not configured</span>
+                    </span>
+                  </div>
+                  <button type="button" data-test-provider="openrouter" class="test-conn-btn px-2.5 py-1 rounded bg-input border border-border text-xs text-text-label hover:text-text-primary hover:bg-hover">
+                    Test Connection
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label for="openrouter-key" class="text-xs font-medium text-text-label">API key</label>
+                    <div class="flex items-center gap-1.5">
+                      <input
+                        id="openrouter-key"
+                        type="password"
+                        placeholder="Enter sk-or-v1-… key"
+                        class="setting-field flex-1 min-w-0 px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary placeholder:text-text-secondary focus:border-accent focus:ring-0 focus:outline-none"
+                      >
+                      <button type="button" data-replace-key="openrouter" class="replace-key-btn px-2 py-1.5 rounded bg-input border border-border text-xs text-text-label hover:text-text-primary hover:bg-hover shrink-0">Replace</button>
+                      <button type="button" data-remove-key="openrouter" class="remove-key-btn px-2 py-1.5 rounded bg-input border border-border text-xs text-status-err hover:bg-hover shrink-0">Remove</button>
+                    </div>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label for="openrouter-model" class="text-xs font-medium text-text-label">Default model</label>
+                    <select id="openrouter-model" class="setting-field px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none">
+                      <option value="anthropic/claude-3.7-sonnet" selected>anthropic/claude-3.7-sonnet</option>
+                      <option value="deepseek/deepseek-r1">deepseek/deepseek-r1</option>
+                      <option value="google/gemini-2.5-pro">google/gemini-2.5-pro</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </section>
+
+          <!-- SECTION 2: Experiment Defaults -->
+          <section aria-labelledby="sec-defaults" class="py-6">
+            <div class="mb-4">
+              <h2 id="sec-defaults" class="text-md font-semibold text-text-primary">Experiment Defaults</h2>
+              <p class="text-xs text-text-secondary mt-0.5">Initial parameters applied when creating a new experiment in the workspace.</p>
+            </div>
+
+            <div class="border border-border rounded bg-panel divide-y divide-border">
+              <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="flex flex-col gap-1">
+                  <label for="default-provider" class="text-xs font-medium text-text-label">Default LLM provider</label>
+                  <select id="default-provider" class="setting-field px-2.5 py-1.5 rounded bg-input border border-border text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none">
+                    <option value="openai" selected>OpenAI</option>
+                    <option value="ollama">Ollama</option>
+                    <option value="groq">Groq</option>
+                    <option value="openrouter">OpenRouter</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col gap-1">
+                  <label for="default-model" class="text-xs font-medium text-text-label">Default model</label>
+                  <select id="default-model" class="setting-field px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none">
+                    <option value="gpt-4.1" selected>gpt-4.1</option>
+                    <option value="gpt-4o">gpt-4o</option>
+                    <option value="gpt-4o-mini">gpt-4o-mini</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col gap-1">
+                  <label for="max-iterations" class="text-xs font-medium text-text-label">Maximum improvement iterations</label>
+                  <input
+                    id="max-iterations"
+                    type="number"
+                    min="1"
+                    max="20"
+                    value="5"
+                    class="setting-field px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none"
+                  >
+                </div>
+
+                <div class="flex flex-col gap-1">
+                  <label for="exec-timeout" class="text-xs font-medium text-text-label">Execution timeout (seconds)</label>
+                  <input
+                    id="exec-timeout"
+                    type="number"
+                    min="30"
+                    max="3600"
+                    value="300"
+                    class="setting-field px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none"
+                  >
+                </div>
+
+                <div class="flex flex-col gap-1">
+                  <label for="default-metric" class="text-xs font-medium text-text-label">Default evaluation metric</label>
+                  <select id="default-metric" class="setting-field px-2.5 py-1.5 rounded bg-input border border-border text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none">
+                    <option value="auto" selected>Auto (inferred by Analyst agent)</option>
+                    <option value="recall">Recall</option>
+                    <option value="roc_auc">ROC-AUC</option>
+                    <option value="f1_macro">F1-Macro</option>
+                    <option value="rmse">RMSE</option>
+                    <option value="r2">R²</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="px-4 py-3 flex items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <label for="human-approval-toggle" class="text-sm font-medium text-text-primary cursor-pointer">Human approval for outlier removal</label>
+                  <p class="text-xs text-text-secondary">Pause execution at Validator when statistical outliers are detected.</p>
+                </div>
+                <input
+                  id="human-approval-toggle"
+                  type="checkbox"
+                  checked
+                  class="setting-field rounded-sm bg-input border-border text-accent focus:ring-accent focus:ring-offset-0 w-4 h-4 shrink-0"
+                >
+              </div>
+            </div>
+          </section>
+
+          <!-- SECTION 3: Execution Environment (Read-Only) -->
+          <section aria-labelledby="sec-env" class="py-6">
+            <div class="mb-4 flex items-center justify-between gap-4">
+              <div>
+                <h2 id="sec-env" class="text-md font-semibold text-text-primary">Execution Environment</h2>
+                <p class="text-xs text-text-secondary mt-0.5">Read-only runtime status. Sandbox isolation is always enforced.</p>
+              </div>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-panel border border-border font-mono text-xs text-text-secondary shrink-0">
+                <span class="material-symbols-outlined text-xs" aria-hidden="true">lock</span>
+                <span>Sandbox enforced</span>
+              </span>
+            </div>
+
+            <div class="border border-border rounded bg-panel divide-y divide-border text-sm">
+              <div class="px-4 py-2.5 flex items-center justify-between gap-4">
+                <span class="text-text-secondary">Docker sandbox availability</span>
+                <span class="font-mono text-status-ok">Available · Docker 27.3.1 (rootless)</span>
+              </div>
+              <div class="px-4 py-2.5 flex items-center justify-between gap-4">
+                <span class="text-text-secondary">Python version</span>
+                <span class="font-mono text-text-primary">3.11.10 (.venv)</span>
+              </div>
+              <div class="px-4 py-2.5 flex items-center justify-between gap-4">
+                <span class="text-text-secondary">CPU &amp; memory limits</span>
+                <span class="font-mono text-text-primary">4 vCPU · 8.0 GB RAM</span>
+              </div>
+              <div class="px-4 py-2.5 flex items-center justify-between gap-4">
+                <span class="text-text-secondary">Execution environment status</span>
+                <span class="inline-flex items-center gap-1.5 font-mono text-status-ok">
+                  <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                  <span>Healthy · Network-isolated</span>
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <!-- SECTION 4: Appearance -->
+          <section aria-labelledby="sec-appearance" class="pt-6 pb-4">
+            <div class="mb-4">
+              <h2 id="sec-appearance" class="text-md font-semibold text-text-primary">Appearance</h2>
+              <p class="text-xs text-text-secondary mt-0.5">Interface theme and table/panel spacing density.</p>
+            </div>
+
+            <div class="border border-border rounded bg-panel divide-y divide-border">
+              <div class="px-4 py-3 flex items-center justify-between gap-4">
+                <div>
+                  <span class="text-sm font-medium text-text-primary">Theme</span>
+                  <p class="text-xs text-text-secondary">Select workspace color scheme.</p>
+                </div>
+                <div class="inline-flex rounded bg-canvas border border-border p-0.5" role="group" aria-label="Theme selection">
+                  <button type="button" data-theme="dark" class="theme-btn px-2.5 py-1 rounded-sm bg-input text-xs font-medium text-text-primary">Dark</button>
+                  <button type="button" data-theme="light" class="theme-btn px-2.5 py-1 rounded-sm text-xs text-text-secondary hover:text-text-primary">Light</button>
+                  <button type="button" data-theme="system" class="theme-btn px-2.5 py-1 rounded-sm text-xs text-text-secondary hover:text-text-primary">System</button>
+                </div>
+              </div>
+
+              <div class="px-4 py-3 flex items-center justify-between gap-4">
+                <div>
+                  <span class="text-sm font-medium text-text-primary">Interface density</span>
+                  <p class="text-xs text-text-secondary">Adjust row height and panel padding.</p>
+                </div>
+                <div class="inline-flex rounded bg-canvas border border-border p-0.5" role="group" aria-label="Interface density">
+                  <button type="button" data-density="compact" class="density-btn px-2.5 py-1 rounded-sm bg-input text-xs font-medium text-text-primary">Compact</button>
+                  <button type="button" data-density="comfortable" class="density-btn px-2.5 py-1 rounded-sm text-xs text-text-secondary hover:text-text-primary">Comfortable</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </main>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('sidebar');
+      const sidebarHeader = document.getElementById('sidebar-header');
+      const sidebarLogoLink = document.getElementById('sidebar-logo-link');
+      const toggleBtn = document.getElementById('sidebar-toggle');
+      const labels = document.querySelectorAll('.sidebar-label');
+      const navLinks = document.querySelectorAll('.sidebar-nav-link');
+      const brand = document.getElementById('sidebar-brand');
+
+      toggleBtn.addEventListener('click', () => {
+        const expanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+        const collapsed = expanded;
+        toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        toggleBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        toggleBtn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        sidebar.classList.toggle('w-sidebar', !collapsed);
+        sidebar.classList.toggle('w-sidebar-sm', collapsed);
+        if (sidebarHeader) {
+          sidebarHeader.classList.toggle('h-topbar', !collapsed);
+          sidebarHeader.classList.toggle('px-3', !collapsed);
+          sidebarHeader.classList.toggle('justify-between', !collapsed);
+          sidebarHeader.classList.toggle('py-2.5', collapsed);
+          sidebarHeader.classList.toggle('px-0', collapsed);
+          sidebarHeader.classList.toggle('flex-col', collapsed);
+          sidebarHeader.classList.toggle('justify-center', collapsed);
+          sidebarHeader.classList.toggle('gap-2', collapsed);
+        }
+        if (sidebarLogoLink) {
+          sidebarLogoLink.classList.toggle('gap-2', !collapsed);
+          sidebarLogoLink.classList.toggle('justify-center', collapsed);
+        }
+        brand.hidden = collapsed;
+        labels.forEach(el => { el.hidden = collapsed; });
+        navLinks.forEach(link => {
+          link.classList.toggle('gap-2', !collapsed);
+          link.classList.toggle('px-2', !collapsed);
+          link.classList.toggle('justify-center', collapsed);
+          link.classList.toggle('px-0', collapsed);
+        });
+      });
+
+      const unsaved = document.getElementById('unsaved-indicator');
+      const saved = document.getElementById('saved-indicator');
+      function markDirty() {
+        unsaved.hidden = false;
+        saved.hidden = true;
+      }
+
+      document.querySelectorAll('.setting-field').forEach(el => {
+        el.addEventListener('input', markDirty);
+        el.addEventListener('change', markDirty);
+      });
+
+      const providerModels = {
+        openai: ['gpt-4.1', 'gpt-4o', 'gpt-4o-mini', 'o3-mini'],
+        ollama: ['qwen2.5-coder:14b', 'llama3.1:8b', 'deepseek-r1:14b'],
+        groq: ['llama-3.3-70b-versatile', 'mixtral-8x7b-32768', 'gemma2-9b-it'],
+        openrouter: ['anthropic/claude-3.7-sonnet', 'deepseek/deepseek-r1', 'google/gemini-2.5-pro'],
+      };
+      const defaultProvider = document.getElementById('default-provider');
+      const defaultModel = document.getElementById('default-model');
+      defaultProvider.addEventListener('change', () => {
+        const models = providerModels[defaultProvider.value] || [];
+        defaultModel.innerHTML = models.map(m => `<option value="${m}">${m}</option>`).join('');
+        markDirty();
+      });
+
+      document.querySelectorAll('.test-conn-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = btn.dataset.testProvider;
+          const statusEl = document.getElementById('status-' + p);
+          const keyEl = document.getElementById(p + '-key');
+          if (keyEl && !keyEl.value.trim()) {
+            statusEl.className = 'inline-flex items-center gap-1.5 text-xs text-status-err';
+            statusEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-status-err shrink-0"></span><span>Missing API key</span>';
+            return;
+          }
+          statusEl.className = 'inline-flex items-center gap-1.5 text-xs text-status-ok';
+          statusEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0"></span><span>Connection verified</span>';
+        });
+      });
+
+      document.querySelectorAll('.replace-key-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = btn.dataset.replaceKey;
+          const input = document.getElementById(p + '-key');
+          input.readOnly = false;
+          input.value = '';
+          input.placeholder = 'Paste new API key…';
+          input.classList.remove('text-text-secondary');
+          input.classList.add('text-text-primary');
+          input.focus();
+          markDirty();
+        });
+      });
+
+      document.querySelectorAll('.remove-key-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = btn.dataset.removeKey;
+          const input = document.getElementById(p + '-key');
+          const statusEl = document.getElementById('status-' + p);
+          input.readOnly = false;
+          input.value = '';
+          input.placeholder = 'No saved key';
+          statusEl.className = 'inline-flex items-center gap-1.5 text-xs text-text-secondary';
+          statusEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-status-muted shrink-0"></span><span>Not configured</span>';
+          markDirty();
+        });
+      });
+
+      function wireSegmented(selector) {
+        const btns = document.querySelectorAll(selector);
+        btns.forEach(btn => {
+          btn.addEventListener('click', () => {
+            btns.forEach(b => {
+              const active = b === btn;
+              b.classList.toggle('bg-input', active);
+              b.classList.toggle('font-medium', active);
+              b.classList.toggle('text-text-primary', active);
+              b.classList.toggle('text-text-secondary', !active);
+            });
+            markDirty();
+          });
+        });
+      }
+      wireSegmented('.theme-btn');
+      wireSegmented('.density-btn');
+
+      document.getElementById('save-changes-btn').addEventListener('click', () => {
+        unsaved.hidden = true;
+        saved.hidden = false;
+        setTimeout(() => { saved.hidden = true; }, 2000);
+      });
+      document.getElementById('reset-defaults-btn').addEventListener('click', () => {
+        document.getElementById('ollama-url').value = 'http://localhost:11434';
+        document.getElementById('max-iterations').value = '5';
+        document.getElementById('exec-timeout').value = '300';
+        document.getElementById('default-metric').value = 'auto';
+        document.getElementById('human-approval-toggle').checked = true;
+        unsaved.hidden = true;
+      });
+    })();
+  </script>
+</body>
+</html>

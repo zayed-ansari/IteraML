@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IteraML — Experiment History (Empty State)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'canvas': '#0B0C0E',
+            'panel': '#111215',
+            'input': '#16181C',
+            'hover': '#1A1C21',
+            'border': '#23262C',
+            'text-primary': '#E6E7E9',
+            'text-secondary': '#9CA3AF',
+            'text-label': '#B8BEC8',
+            'accent': '#5E6AD2',
+            'accent-hover': '#6B77E0',
+            'accent-text': '#939DF5',
+            'on-accent': '#FFFFFF',
+            'status-ok': '#3FB950',
+            'status-warn': '#D29922',
+            'status-err': '#F85149',
+            'status-muted': '#484F58',
+          },
+          fontFamily: {
+            'sans': ['"Inter"', 'sans-serif'],
+            'mono': ['"JetBrains Mono"', 'monospace'],
+          },
+          fontSize: {
+            'xs': ['11px', { lineHeight: '16px' }],
+            'sm': ['12px', { lineHeight: '16px' }],
+            'base': ['13px', { lineHeight: '18px' }],
+            'md': ['14px', { lineHeight: '20px' }],
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '6px',
+            'full': '9999px',
+          },
+          spacing: {
+            '1': '4px',
+            '2': '8px',
+            '3': '12px',
+            '4': '16px',
+            '5': '20px',
+            '6': '24px',
+            'sidebar': '220px',
+            'sidebar-sm': '52px',
+            'topbar': '44px',
+            'row': '32px',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,300,0,0&display=block" rel="stylesheet">
+  <style>
+    html, body {
+      font-family: "Inter", sans-serif;
+      font-size: 13px;
+      background-color: #0B0C0E;
+      color: #E6E7E9;
+    }
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      font-size: 16px;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-sans text-base antialiased selection:bg-accent selection:text-on-accent overflow-x-hidden">
+
+  <div class="min-h-screen w-full flex bg-canvas overflow-x-hidden">
+
+    <!-- 1. Left Sidebar (220px, collapsible to 52px) -->
+    <aside id="sidebar" class="min-h-screen w-sidebar shrink-0 bg-panel border-r border-border flex flex-col justify-between">
+      <div class="flex flex-col">
+        <div id="sidebar-header" class="h-topbar px-3 border-b border-border flex items-center justify-between">
+          <a id="sidebar-logo-link" href="../main-workspace-v2-empty/MainWorkspaceV2Empty.html" title="IteraML" class="flex items-center gap-2 min-w-0">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" class="shrink-0 text-accent">
+              <rect x="1.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="9.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="1.5" y="9.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <path d="M9.5 12H14.5M12 9.5V14.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/>
+            </svg>
+            <span id="sidebar-brand" class="font-sans font-semibold text-md text-text-primary tracking-tight truncate">IteraML</span>
+          </a>
+          <button
+            id="sidebar-toggle"
+            type="button"
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            aria-expanded="true"
+            class="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent shrink-0"
+          >
+            <span class="material-symbols-outlined">dock_to_right</span>
+          </button>
+        </div>
+
+        <nav aria-label="Main navigation" class="p-2 flex flex-col gap-1 border-b border-border">
+          <a href="../main-workspace-v2-empty/MainWorkspaceV2Empty.html" title="Workspace" class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover">
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">terminal</span>
+            <span class="sidebar-label truncate">Workspace</span>
+          </a>
+          <a href="../experiment-history/ExperimentHistory.html" title="Experiments" aria-current="page" class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded bg-input border border-border text-text-primary font-medium">
+            <span class="material-symbols-outlined text-accent shrink-0" aria-hidden="true">science</span>
+            <span class="sidebar-label truncate">Experiments</span>
+          </a>
+          <a href="../settings/Settings.html" title="Settings" class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover">
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">tune</span>
+            <span class="sidebar-label truncate">Settings</span>
+          </a>
+        </nav>
+
+        <div class="sidebar-label p-3 flex flex-col gap-2">
+          <span class="font-sans text-xs font-medium text-text-secondary uppercase tracking-wider">Recent runs</span>
+          <p class="px-2 py-1 text-xs text-text-secondary">No runs yet</p>
+        </div>
+      </div>
+
+      <div class="sidebar-label px-3 py-2 border-t border-border text-xs text-text-secondary flex items-center justify-between">
+        <span class="truncate">Local workspace</span>
+        <span class="font-mono text-text-label">v0.4</span>
+      </div>
+    </aside>
+
+    <!-- 2. Main Shell -->
+    <div class="flex-1 min-w-0 flex flex-col min-h-screen bg-canvas">
+
+      <!-- Header -->
+      <header class="px-4 py-2.5 border-b border-border bg-canvas flex items-center justify-between gap-4 shrink-0">
+        <div class="flex flex-col gap-0.5 min-w-0">
+          <h1 class="text-md font-semibold text-text-primary tracking-tight">Experiments</h1>
+          <p class="text-xs text-text-secondary truncate">Manage and review machine learning experiments.</p>
+        </div>
+
+        <button
+          type="button"
+          onclick="window.location.href='../main-workspace-v2-empty/MainWorkspaceV2Empty.html'"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent hover:bg-accent-hover text-sm font-medium text-on-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent shrink-0"
+        >
+          <span class="material-symbols-outlined text-sm" aria-hidden="true">add</span>
+          <span>New experiment</span>
+        </button>
+      </header>
+
+      <!-- Compact Summary Strip (All Zeroes) -->
+      <section aria-label="Experiment counts" class="shrink-0 bg-panel border-b border-border grid grid-cols-5 divide-x divide-border">
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Total experiments</span>
+          <span class="font-mono text-sm font-medium text-text-secondary tabular-nums shrink-0">0</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Running</span>
+          <span class="font-mono text-sm font-medium text-text-secondary tabular-nums shrink-0">0</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Completed</span>
+          <span class="font-mono text-sm font-medium text-text-secondary tabular-nums shrink-0">0</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Failed</span>
+          <span class="font-mono text-sm font-medium text-text-secondary tabular-nums shrink-0">0</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Awaiting approval</span>
+          <span class="font-mono text-sm font-medium text-text-secondary tabular-nums shrink-0">0</span>
+        </div>
+      </section>
+
+      <!-- Empty State Body -->
+      <main class="flex-1 flex items-center justify-center p-6">
+        <div class="w-full max-w-md border border-dashed border-border rounded bg-panel p-6 flex flex-col items-center text-center gap-3">
+          <div class="w-9 h-9 rounded bg-input border border-border flex items-center justify-center text-text-secondary">
+            <span class="material-symbols-outlined" aria-hidden="true">science</span>
+          </div>
+          <div class="space-y-1">
+            <h2 class="text-md font-semibold text-text-primary">No experiments yet</h2>
+            <p class="text-sm text-text-secondary">Upload a CSV dataset and describe your ML objective in the workspace to start an autonomous run.</p>
+          </div>
+          <button
+            type="button"
+            onclick="window.location.href='../main-workspace-v2-empty/MainWorkspaceV2Empty.html'"
+            class="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-accent hover:bg-accent-hover text-sm font-medium text-on-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <span class="material-symbols-outlined text-sm" aria-hidden="true">add</span>
+            <span>New experiment</span>
+          </button>
+        </div>
+      </main>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('sidebar');
+      const sidebarHeader = document.getElementById('sidebar-header');
+      const sidebarLogoLink = document.getElementById('sidebar-logo-link');
+      const toggleBtn = document.getElementById('sidebar-toggle');
+      const labels = document.querySelectorAll('.sidebar-label');
+      const navLinks = document.querySelectorAll('.sidebar-nav-link');
+      const brand = document.getElementById('sidebar-brand');
+
+      toggleBtn.addEventListener('click', () => {
+        const expanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+        const collapsed = expanded;
+        toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        toggleBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        toggleBtn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        sidebar.classList.toggle('w-sidebar', !collapsed);
+        sidebar.classList.toggle('w-sidebar-sm', collapsed);
+        if (sidebarHeader) {
+          sidebarHeader.classList.toggle('h-topbar', !collapsed);
+          sidebarHeader.classList.toggle('px-3', !collapsed);
+          sidebarHeader.classList.toggle('justify-between', !collapsed);
+          sidebarHeader.classList.toggle('py-2.5', collapsed);
+          sidebarHeader.classList.toggle('px-0', collapsed);
+          sidebarHeader.classList.toggle('flex-col', collapsed);
+          sidebarHeader.classList.toggle('justify-center', collapsed);
+          sidebarHeader.classList.toggle('gap-2', collapsed);
+        }
+        if (sidebarLogoLink) {
+          sidebarLogoLink.classList.toggle('gap-2', !collapsed);
+          sidebarLogoLink.classList.toggle('justify-center', collapsed);
+        }
+        brand.hidden = collapsed;
+        labels.forEach(el => { el.hidden = collapsed; });
+        navLinks.forEach(link => {
+          link.classList.toggle('gap-2', !collapsed);
+          link.classList.toggle('px-2', !collapsed);
+          link.classList.toggle('justify-center', collapsed);
+          link.classList.toggle('px-0', collapsed);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
