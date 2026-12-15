@@ -125,7 +125,7 @@ export function SettingsPage() {
 
   return (
     <div className="min-h-screen w-full flex bg-canvas overflow-x-hidden">
-      <Sidebar footerLabel="Sample config" />
+      <Sidebar footerLabel="Local workspace" />
 
       <div className="flex-1 min-w-0 flex flex-col min-h-screen bg-canvas">
         {/* Top Header */}
@@ -224,6 +224,7 @@ export function SettingsPage() {
                           </label>
                           <input
                             id="ollama-url"
+                            readOnly
                             type="url"
                             value={p.serverUrl ?? ''}
                             onChange={(e) =>
@@ -448,154 +449,42 @@ export function SettingsPage() {
                       ))}
                     </select>
                   </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="max-iterations" className="text-xs font-medium text-text-label">
-                      Maximum improvement iterations
-                    </label>
-                    <input
-                      id="max-iterations"
-                      type="number"
-                      min="1"
-                      max="20"
-                      value={draft.defaults.maxIterations}
-                      onChange={(e) =>
-                        markDirty({
-                          ...draft,
-                          defaults: {
-                            ...draft.defaults,
-                            maxIterations: Number(e.target.value) || 1,
-                          },
-                        })
-                      }
-                      className="px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="exec-timeout" className="text-xs font-medium text-text-label">
-                      Execution timeout (seconds)
-                    </label>
-                    <input
-                      id="exec-timeout"
-                      type="number"
-                      min="30"
-                      max="3600"
-                      value={draft.defaults.executionTimeout}
-                      onChange={(e) =>
-                        markDirty({
-                          ...draft,
-                          defaults: {
-                            ...draft.defaults,
-                            executionTimeout: Number(e.target.value) || 30,
-                          },
-                        })
-                      }
-                      className="px-2.5 py-1.5 rounded bg-input border border-border font-mono text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="default-metric" className="text-xs font-medium text-text-label">
-                      Default evaluation metric
-                    </label>
-                    <select
-                      id="default-metric"
-                      value={draft.defaults.evaluationMetric}
-                      onChange={(e) =>
-                        markDirty({
-                          ...draft,
-                          defaults: { ...draft.defaults, evaluationMetric: e.target.value },
-                        })
-                      }
-                      className="px-2.5 py-1.5 rounded bg-input border border-border text-sm text-text-primary focus:border-accent focus:ring-0 focus:outline-none"
-                    >
-                      <option value="auto">Auto (inferred by Analyst agent)</option>
-                      <option value="recall">Recall</option>
-                      <option value="roc_auc">ROC-AUC</option>
-                      <option value="f1_macro">F1-Macro</option>
-                      <option value="rmse">RMSE</option>
-                      <option value="r2">R²</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="px-4 py-3 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="human-approval-toggle"
-                      className="text-sm font-medium text-text-primary cursor-pointer"
-                    >
-                      Human approval for outlier removal
-                    </label>
-                    <p className="text-xs text-text-secondary">
-                      Pause execution at Validator when statistical outliers are detected.
-                    </p>
-                  </div>
-                  <input
-                    id="human-approval-toggle"
-                    type="checkbox"
-                    checked={draft.defaults.humanApprovalOutliers}
-                    onChange={(e) =>
-                      markDirty({
-                        ...draft,
-                        defaults: { ...draft.defaults, humanApprovalOutliers: e.target.checked },
-                      })
-                    }
-                    className="rounded-sm bg-input border-border text-accent focus:ring-accent focus:ring-offset-0 w-4 h-4 shrink-0"
-                  />
                 </div>
               </div>
             </section>
 
             {/* SECTION 3: Execution Environment (Read-Only) */}
-            <section aria-labelledby="sec-env" className="py-6">
-              <div className="mb-4 flex items-center justify-between gap-4">
-                <div>
-                  <h2 id="sec-env" className="text-md font-semibold text-text-primary">
-                    Execution Environment
-                  </h2>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    Read-only runtime status. Sandbox isolation is always enforced.
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-panel border border-border font-mono text-xs text-text-secondary shrink-0">
-                  <span className="material-symbols-outlined text-xs" aria-hidden="true">
-                    lock
-                  </span>
-                  <span>Sandbox enforced</span>
-                </span>
-              </div>
+            <section className="py-6">
+            <h2 className="text-md font-semibold text-text-primary">
+              Execution Environment
+            </h2>
 
-              <div className="border border-border rounded bg-panel divide-y divide-border text-sm">
-                <div className="px-4 py-2.5 flex items-center justify-between gap-4">
-                  <span className="text-text-secondary">Docker sandbox availability</span>
-                  <span className="font-mono text-status-ok">{draft.environment.dockerStatus}</span>
+            <p className="text-xs text-text-secondary mt-1">
+              Configured sandbox limits. Live health monitoring is unavailable.
+            </p>
+
+            <div className="mt-4 border border-border rounded bg-panel divide-y divide-border text-sm">
+              {[
+                ['Execution environment', 'Docker'],
+                ['Sandbox image Python', '3.12'],
+                ['CPU limit', '2 CPUs'],
+                ['Memory limit', '2 GB'],
+                ['Process limit', '128'],
+                ['Container network', 'Disabled'],
+                ['Script execution timeout', '300 seconds'],
+                ['Concurrent experiments', '1'],
+                ['Regression outlier approval', 'Enabled'],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  className="px-4 py-2.5 flex items-center justify-between"
+                >
+                  <span className="text-text-secondary">{label}</span>
+                  <span className="font-mono text-text-primary">{value}</span>
                 </div>
-                <div className="px-4 py-2.5 flex items-center justify-between gap-4">
-                  <span className="text-text-secondary">Python version</span>
-                  <span className="font-mono text-text-primary">
-                    {draft.environment.pythonVersion}
-                  </span>
-                </div>
-                <div className="px-4 py-2.5 flex items-center justify-between gap-4">
-                  <span className="text-text-secondary">CPU &amp; memory limits</span>
-                  <span className="font-mono text-text-primary">
-                    {draft.environment.resourceLimits}
-                  </span>
-                </div>
-                <div className="px-4 py-2.5 flex items-center justify-between gap-4">
-                  <span className="text-text-secondary">Execution environment status</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-status-ok">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>{draft.environment.healthStatus}</span>
-                  </span>
-                </div>
-              </div>
-            </section>
+              ))}
+            </div>
+          </section>
 
             {/* SECTION 4: Appearance */}
             <section aria-labelledby="sec-appearance" className="pt-6 pb-4">

@@ -12,6 +12,7 @@ import type {
   ExperimentConfig,
   ExperimentResultsDetail,
   ExperimentSummary,
+  ExperimentHistoryResponse,
   ParsedDataset,
   ProviderId,
   ProviderLabel,
@@ -21,6 +22,11 @@ import type { ExperimentStartResponse } from '../types/iteraml';
 import type {
   DatasetUploadResponse,
   ProviderModelsResponse,
+} from '../types/iteraml';
+
+
+import type {
+  ExperimentLogsResponse,
 } from '../types/iteraml';
 
 import type {
@@ -155,8 +161,34 @@ export const workspaceApi = {
 
 export const experimentsApi = {
   async listExperiments(): Promise<ExperimentSummary[]> {
-    return structuredClone(experimentsCache);
+    const rows = await apiRequest<ExperimentHistoryResponse[]>('/experiments');
+    return rows.map((row, index) => ({
+      id: row.experiment_id,
+      name: row.experiment_id.slice(0, 8),
+      dataset: '—',
+      task: row.task_type === 'classification' ? 'Classification'
+        : row.task_type === 'regression' ? 'Regression' : 'Unknown',
+      status: row.status,
+      bestModel: row.best_model ?? '—',
+      metric: row.metric ?? '—',
+      score: row.best_score,
+      provider: 'Unknown',
+      llm: '—',
+      durationSec: 0,
+      duration: '—',
+      createdOrder: rows.length - index,
+      createdAt: new Date(row.created_at).toLocaleString(),
+    }));
   },
+  async getLogs(
+      id: string,
+      signal?: AbortSignal
+    ): Promise<ExperimentLogsResponse> {
+      return apiRequest<ExperimentLogsResponse>(
+        `/experiments/${id}/logs`,
+        { signal }
+      );
+    },
 
   async resetDemoExperiments(): Promise<ExperimentSummary[]> {
     experimentsCache = structuredClone(INITIAL_EXPERIMENTS);
@@ -343,7 +375,7 @@ export const experimentsApi = {
       result.id = summary.id;
       result.name = summary.name;
       result.dataset = summary.dataset;
-      result.task = summary.task;
+      if (summary.task !== 'Unknown') result.task = summary.task;
       if (summary.score !== null) {
         result.bestCvScore = summary.score.toFixed(3);
       }

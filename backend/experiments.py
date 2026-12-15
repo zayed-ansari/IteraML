@@ -21,6 +21,8 @@ from backend.storage import (
 )
 from backend.serialization import summarize_result
 from main import workflow, Plan, RetryDecision
+from functools import wraps
+from datetime import datetime, timezone
 
 executor = ThreadPoolExecutor(max_workers=1)
 
@@ -70,6 +72,72 @@ def get_experiment(experiment_id):
 
         return load_experiment(experiment_id)
 
+PROGRESS_MESSAGES = {
+    "Analyst - Inspecting dataset and generating plan": "Analyst",
+    "Validator - Validating ML plan": "Validator",
+    "Dependencies - Generating requirements": "Dependencies",
+    "Dependencies - Installing packages": "Dependencies",
+    "Coder - Generating Python script": "Coder",
+    "Writer - Saving generated code": "Writer",
+    "Executor - Running generated script": "Executor",
+    "Evaluator - New best model found": "Evaluator",
+    "Improve - Exploring model improvements": "Improve",
+    "Diagnose - Analyzing execution failure": "Diagnose",
+    "Finalize - Executing best script in sandbox": "Finalize",
+    "Outliers - Checking target distribution": "Outliers",
+}
+
+
+class ExperimentLogHandler(logging.Handler):
+
+    def __init__(self, experiment_id):
+        super().__init__()
+        self.experiment_id = experiment_id
+
+    def emit(self, record):
+        message = record.getMessage()
+        stage = PROGRESS_MESSAGES.get(message)
+
+        if stage is None:
+            return
+
+        event = {
+            "id": str(uuid4()),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": "[INFO]",
+            "stage": stage,
+            "message": message
+        }
+
+        with experiments_lock:
+            experiment = experiments.get(self.experiment_id)
+
+            if experiment is not None:
+                experiment["logs"] = (
+                    experiment.get("logs", []) + [event]
+                )[-200:]
+
+
+def capture_progress(func):
+
+    @wraps(func)
+    def wrapper(experiment_id, *args, **kwargs):
+
+        logger = logging.getLogger("IteraML")
+        handler = ExperimentLogHandler(experiment_id)
+
+        logger.addHandler(handler)
+
+        try:
+            return func(experiment_id, *args, **kwargs)
+
+        finally:
+            logger.removeHandler(handler)
+            handler.close()
+
+    return wrapper
+
+@capture_progress
 def execute_experiment(
     experiment_id,
     dataset_path,
@@ -139,6 +207,8 @@ def execute_experiment(
             status="failed",
             error="Experiment execution failed. Check server logs."
         )
+
+@capture_progress
 def execute_resume(experiment_id, decision):
 
     update_experiment(experiment_id, status="running")

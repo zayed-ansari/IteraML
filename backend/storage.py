@@ -109,3 +109,21 @@ def recover_interrupted_experiments():
             "Experiment interrupted by server restart.",
             datetime.now(timezone.utc).isoformat()
         ))
+
+
+def list_experiments():
+    with closing(get_connection()) as conn:
+        rows = conn.execute("""
+            SELECT experiment_id, status, created_at, result, error
+            FROM experiments
+            ORDER BY created_at DESC, experiment_id DESC
+            LIMIT 100
+        """).fetchall()
+
+    records = []
+    for row in rows:
+        record = dict(row)
+        if record["result"] is not None:
+            record["result"] = json.loads(record["result"])
+        records.append(record)
+    return records

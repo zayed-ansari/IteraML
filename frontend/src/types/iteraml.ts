@@ -262,12 +262,12 @@ export interface ExperimentSummary {
   id: string;
   name: string;
   dataset: string;
-  task: TaskType;
+  task: TaskType | 'Unknown';
   status: ExperimentStatus;
   bestModel: string;
   metric: string;
   score: number | null;
-  provider: ProviderLabel;
+  provider: ProviderLabel | 'Unknown';
   llm: string;
   durationSec: number;
   duration: string;
@@ -306,4 +306,23 @@ export interface AppSettings {
     theme: 'dark' | 'light' | 'system';
     density: 'compact' | 'comfortable';
   };
+}
+
+export interface ExperimentHistoryResponse {
+  experiment_id: string;
+  status: ExperimentStatus;
+  created_at: string;
+  task_type: string | null;
+  best_model: string | null;
+  best_score: number | null;
+  metric: string | null;
+}
+
+export interface ProgressEvent extends TerminalLogEntry {
+  stage: string;
+}
+
+export interface ExperimentLogsResponse {
+  experiment_id: string;
+  logs: ProgressEvent[];
 }

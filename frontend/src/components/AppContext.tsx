@@ -10,6 +10,8 @@ import type {
 
 interface AppContextValue {
   experiments: ExperimentSummary[];
+  historyError: string | null;
+  historyLoading: boolean;
   refreshExperiments: () => Promise<void>;
   deleteExperiment: (id: string) => Promise<void>;
   clearAllExperiments: () => Promise<void>;
@@ -66,6 +68,8 @@ function applyAppearanceToDom(appearance: AppSettings['appearance']) {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [experiments, setExperiments] = useState<ExperimentSummary[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [workspaceDataset, setWorkspaceDataset] =
   useState<ParsedDataset | null>(null);
@@ -75,16 +79,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const refreshExperiments = useCallback(async () => {
-    const list = await experimentsApi.listExperiments();
-    setExperiments(list);
+    try {
+      const list = await experimentsApi.listExperiments();
+      setExperiments(list);
+      setHistoryError(null);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : 'Unable to load history');
+    } finally {
+      setHistoryLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    void refreshExperiments();
     void settingsApi.getSettings().then((loaded) => {
       setSettings(loaded);
       applyAppearanceToDom(loaded.appearance);
     });
+  }, []);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      await refreshExperiments();
+      if (!stopped) timer = setTimeout(poll, 5000);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [refreshExperiments]);
 
   useEffect(() => {
@@ -125,13 +149,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const resetWorkspaceEmpty = useCallback(() => {
     setWorkspaceDataset(null);
+
     setWorkspaceConfig({
       ...EMPTY_WORKSPACE_CONFIG,
-      provider: settings.defaults.provider === 'openai' ? 'ollama' : settings.defaults.provider,
-      model:
-        settings.defaults.provider === 'openai'
-          ? 'gpt-oss:20b'
-          : settings.defaults.model,
+      provider: settings.defaults.provider,
+      model: settings.defaults.model,
     });
   }, [settings.defaults]);
 
@@ -174,6 +196,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <AppContext.Provider
       value={{
         experiments,
+        historyError,
+        historyLoading,
         refreshExperiments,
         deleteExperiment,
         clearAllExperiments,

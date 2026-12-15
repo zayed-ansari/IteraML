@@ -4,7 +4,7 @@ import { Sidebar } from '../components/Sidebar';
 import { useNavigate } from '../lib/router';
 import { experimentsApi } from '../services/api';
 import type { ActiveExperimentDetail, AgentStepStatus, ApprovalDecision, ApprovalResponse, ExperimentStatusResponse } from '../types/iteraml';
-
+import type { ProgressEvent } from '../types/iteraml';
 interface ActiveExperimentPageProps {
   mode: 'running' | 'paused';
   experimentId?: string;
@@ -59,6 +59,7 @@ export function ActiveExperimentPage({ experimentId }: ActiveExperimentPageProps
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   const [snapshot, setSnapshot] = useState<ExperimentStatusResponse | null>(null);
+  const [progressEvents, setProgressEvents] =useState<ProgressEvent[]>([]);
   const [approval, setApproval] = useState<ApprovalResponse['approval'] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -72,6 +73,7 @@ export function ActiveExperimentPage({ experimentId }: ActiveExperimentPageProps
     setSnapshot(null);
     setApproval(null);
     setError(null);
+    setProgressEvents([]);
     if (!experimentId) {
       setError('Missing experiment ID.');
       return;
@@ -83,6 +85,14 @@ export function ActiveExperimentPage({ experimentId }: ActiveExperimentPageProps
         const data = await experimentsApi.getExperimentStatus(experimentId, controller.signal);
         if (controller.signal.aborted) return;
         setSnapshot(data);
+        const logResponse = await experimentsApi.getLogs(
+                experimentId,
+                controller.signal
+              );
+
+              if (controller.signal.aborted) return;
+
+              setProgressEvents(logResponse.logs);
         setError(null);
         if (data.status === 'completed' || data.status === 'partial_success') {
           navigateRef.current(`/experiments/results/${experimentId}`);
@@ -109,7 +119,19 @@ export function ActiveExperimentPage({ experimentId }: ActiveExperimentPageProps
     };
   }, [experimentId, refresh]);
 
-  const handleApprovalDecision = async (decision: ApprovalDecision) => {
+  
+    useEffect(() => {
+      if (activeTab === 'logs' && autoScroll) {
+        const terminal = document.getElementById('terminal-output');
+
+        if (terminal) {
+          terminal.scrollTop = terminal.scrollHeight;
+        }
+      }
+    }, [progressEvents.length, activeTab, autoScroll]);
+    const handleApprovalDecision = async (
+    decision: ApprovalDecision
+  ) => {
     if (!experimentId || approvalLock.current) return;
     approvalLock.current = true;
     setSubmitting(true);
@@ -150,7 +172,7 @@ export function ActiveExperimentPage({ experimentId }: ActiveExperimentPageProps
     timelineHeaderRight: 'Not available',
     iterationGroups: [],
     activityEvents: [],
-    terminalLogs: [],
+    terminalLogs: progressEvents,
     codeFileName: '—',
     generatedCode: '',
     projectPlan: {
@@ -258,7 +280,32 @@ export function ActiveExperimentPage({ experimentId }: ActiveExperimentPageProps
             </div>
 
             <div className="flex-1 overflow-y-auto table-scroll p-4">
-              <p className="text-sm text-text-secondary">Live agent activity is not available yet.</p>
+              {progressEvents.length === 0 && (
+                <p className="text-sm text-text-secondary">
+                  Waiting for agents…
+                </p>
+              )}
+
+              {progressEvents.map((event) => (
+                <div
+                  key={event.id}
+                  className="py-3 border-b border-border"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-text-primary">
+                      {event.stage}
+                    </span>
+
+                    <span className="text-xs text-text-secondary">
+                      {new Date(event.timestamp).toLocaleTimeString()}
+                    </span>
+                  </div>
+
+                  <p className="mt-1 text-xs text-text-secondary">
+                    {event.message}
+                  </p>
+                </div>
+              ))}
               <ol className="relative flex flex-col gap-0">
                 {detail.iterationGroups.map((group, gIdx) => {
                   const groupToneClass =
@@ -552,7 +599,11 @@ export function ActiveExperimentPage({ experimentId }: ActiveExperimentPageProps
                   id="terminal-output"
                   className="flex-1 overflow-y-auto table-scroll p-4 font-mono text-sm leading-relaxed space-y-1"
                 >
-                  <p className="text-text-secondary">Live logs are not available yet. Current status: {detail.statusLabel}.</p>
+                  {progressEvents.length === 0 && (
+                    <p className="text-text-secondary">
+                      Waiting for agent activity…
+                    </p>
+                  )}
                   {detail.terminalLogs.map((log) => (
                     <div key={log.id} className="flex gap-3">
                       <span className="text-text-secondary shrink-0">{log.timestamp}</span>

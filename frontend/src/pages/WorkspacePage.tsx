@@ -5,7 +5,6 @@ import { Sparkline } from '../components/Sparkline';
 import { useLocation, useNavigate } from '../lib/router';
 import { experimentsApi, workspaceApi } from '../services/api';
 import type { ProviderId } from '../types/iteraml';
-import { DEFAULT_DIABETES_DATASET } from '../data/mockData';
 
 const PAGE_SIZE = 10;
 
@@ -132,18 +131,11 @@ export function WorkspacePage() {
     return !Number.isNaN(n) && n >= 0 && n <= 1;
   }, [workspaceConfig.targetScore]);
 
-  const isMaxIterValid = useMemo(() => {
-    if (!workspaceConfig.maxIterations.trim()) return true;
-    const n = Number(workspaceConfig.maxIterations);
-    return Number.isInteger(n) && n >= 1 && n <= 50;
-  }, [workspaceConfig.maxIterations]);
-
   const canStart =
   Boolean(dataset?.datasetId) &&
   workspaceConfig.objective.trim().length > 0 &&
   Boolean(workspaceConfig.model.trim()) &&
   isTargetScoreValid &&
-  isMaxIterValid &&
   !isStarting;
 
   const handleStartExperiment = async () => {
@@ -164,10 +156,7 @@ export function WorkspacePage() {
     return;
   }
 
-  if (!isMaxIterValid) {
-    setFormError('Max iterations must be between 1 and 50.');
-    return;
-  }
+
 
   setFormError(null);
   setIsStarting(true);
@@ -205,7 +194,7 @@ export function WorkspacePage() {
     settings.providers[workspaceConfig.provider].availableModels;
     return (
     <div className="min-h-screen w-full flex bg-canvas overflow-x-hidden">
-      <Sidebar footerLabel={dataset ? 'Sample runs' : 'Local workspace'} />
+      <Sidebar footerLabel="Local workspace" />
 
       {/* Main Column + Right Panel Wrapper */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -219,26 +208,15 @@ export function WorkspacePage() {
             <span className="text-text-primary font-medium">New experiment</span>
           </nav>
 
-          {dataset ? (
-            <button
-              type="button"
-              onClick={resetWorkspaceEmpty}
-              className="px-2 py-1 rounded border border-border bg-panel text-xs text-text-secondary hover:text-text-primary hover:bg-hover transition-colors whitespace-nowrap shrink-0"
-            >
-              Clear workspace
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                loadSampleWorkspace();
-                if (pathname === '/workspace/empty') navigate('/', { replace: true });
-              }}
-              className="px-2 py-1 rounded border border-border bg-panel text-xs text-text-label hover:text-text-primary hover:bg-hover transition-colors whitespace-nowrap shrink-0"
-            >
-              Load sample (diabetes.csv)
-            </button>
-          )}
+          {dataset && (
+          <button
+            type="button"
+            onClick={resetWorkspaceEmpty}
+            className="px-2 py-1 rounded border border-border bg-panel text-xs text-text-secondary hover:bg-hover"
+          >
+            Clear workspace
+          </button>
+        )}
         </header>
 
         {/* Workspace Body: Fluid Main Area + Responsive Right Panel */}
@@ -344,17 +322,6 @@ export function WorkspacePage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setWorkspaceDataset(DEFAULT_DIABETES_DATASET);
-                        if (pathname === '/workspace/empty') navigate('/', { replace: true });
-                      }}
-                      className="px-2.5 py-1.5 rounded border border-border bg-canvas text-xs text-text-label hover:text-text-primary hover:bg-hover shrink-0"
-                    >
-                      Use Sample CSV
-                    </button>
                     <button
                       id="browse-csv-btn"
                       type="button"
@@ -853,47 +820,6 @@ export function WorkspacePage() {
                     }`}
                   />
                 </label>
-
-                {/* Collapsible Advanced Settings */}
-                <details className="group pt-1">
-                  <summary className="flex items-center justify-between cursor-pointer list-none select-none text-xs text-text-label hover:text-text-primary">
-                    <span className="flex items-center gap-1">
-                      <span
-                        className="material-symbols-outlined transition-transform group-open:rotate-90"
-                        aria-hidden="true"
-                      >
-                        chevron_right
-                      </span>
-                      <span>Advanced settings</span>
-                    </span>
-                    <span className="text-text-secondary">optional</span>
-                  </summary>
-                  <div className="mt-2">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-xs text-text-label">Max improvement iterations</span>
-                      <input
-                        id="max-iterations-input"
-                        type="number"
-                        min="1"
-                        max="50"
-                        value={workspaceConfig.maxIterations}
-                        onChange={(e) => {
-                          setFormError(null);
-                          setWorkspaceConfig((prev) => ({
-                            ...prev,
-                            maxIterations: e.target.value,
-                          }));
-                        }}
-                        placeholder="5"
-                        className={`w-full px-2.5 py-1.5 rounded bg-input border font-mono text-sm text-text-primary placeholder:text-text-secondary tabular-nums focus:outline-none focus:ring-1 ${
-                          isMaxIterValid
-                            ? 'border-border focus:border-accent focus:ring-accent'
-                            : 'border-status-err focus:border-status-err focus:ring-status-err'
-                        }`}
-                      />
-                    </label>
-                  </div>
-                </details>
               </div>
 
               {/* Section: Model & Runtime */}

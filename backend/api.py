@@ -18,7 +18,8 @@ from backend.serialization import summarize_result
 from contextlib import asynccontextmanager
 from backend.storage import (
     initialize_db,
-    recover_interrupted_experiments
+    recover_interrupted_experiments,
+    list_experiments
 )
 class ProviderRequest(BaseModel):
     provider: Literal['ollama', 'groq', 'openai', 'openrouter']
@@ -258,6 +259,24 @@ def start_experiment(request: ExperimentRequest):
     }
 
 
+@app.get("/experiments")
+def experiment_history():
+    items = []
+    for experiment in list_experiments():
+        result = experiment.get("result") or {}
+        has_history = bool(result.get("history"))
+        items.append({
+            "experiment_id": experiment["experiment_id"],
+            "status": experiment["status"],
+            "created_at": experiment["created_at"],
+            "task_type": result.get("task_type"),
+            "best_model": result.get("best_model_name") if has_history else None,
+            "best_score": result.get("best_score") if has_history else None,
+            "metric": result.get("metric"),
+        })
+    return items
+
+
 @app.get("/experiments/{experiment_id}")
 def experiment_status(experiment_id: UUID):
 
@@ -364,4 +383,20 @@ def experiment_results(experiment_id: UUID):
             )
         ],
         "error": experiment["error"]
+    }
+
+@app.get("/experiments/{experiment_id}/logs")
+def experiment_logs(experiment_id: UUID):
+
+    experiment = get_experiment(str(experiment_id))
+
+    if experiment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Experiment not found"
+        )
+
+    return {
+        "experiment_id": str(experiment_id),
+        "logs": experiment.get("logs", [])
     }

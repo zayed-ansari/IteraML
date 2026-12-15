@@ -4,7 +4,7 @@ import { useApp } from './AppContext';
 
 function getRunHref(exp: ExperimentSummary): string {
   if (exp.status === 'awaiting_approval') return `/experiments/paused/${exp.id}`;
-  if (exp.status === 'completed') return `/experiments/results/${exp.id}`;
+  if (exp.status === 'completed' || exp.status === 'partial_success') return `/experiments/results/${exp.id}`;
   return `/experiments/active/${exp.id}`;
 }
 
@@ -209,7 +209,7 @@ export function Sidebar({ footerLabel = 'Local workspace' }: { footerLabel?: str
                         </span>
                         <span
                           className={`font-mono text-sm tabular-nums shrink-0 ${
-                            run.status === 'completed' && run.score !== null && run.score >= 0.83
+                            run.status === 'completed' && run.score !== null
                               ? 'text-status-ok'
                               : 'text-text-secondary'
                           }`}
@@ -229,7 +229,7 @@ export function Sidebar({ footerLabel = 'Local workspace' }: { footerLabel?: str
       {!sidebarCollapsed && (
         <div className="px-3 py-2 border-t border-border text-xs text-text-secondary flex items-center justify-between">
           <span className="truncate">{footerLabel}</span>
-          <span className="font-mono text-text-label">v0.4</span>
+          <span className="font-mono text-text-label">v2.0-dev</span>
         </div>
       )}
     </aside>
