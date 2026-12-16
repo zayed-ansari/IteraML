@@ -132,7 +132,7 @@ export function WorkspacePage() {
   }, [workspaceConfig.targetScore]);
 
   const canStart =
-  Boolean(dataset?.datasetId) &&
+  Boolean(dataset) &&
   workspaceConfig.objective.trim().length > 0 &&
   Boolean(workspaceConfig.model.trim()) &&
   isTargetScoreValid &&
@@ -141,8 +141,8 @@ export function WorkspacePage() {
   const handleStartExperiment = async () => {
   if (isStarting) return;
 
-  if (!dataset?.datasetId) {
-    setFormError('Upload a CSV dataset before starting.');
+  if (!dataset) {
+    setFormError('Select a sample dataset or a local CSV.');
     return;
   }
 

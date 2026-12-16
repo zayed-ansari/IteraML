@@ -39,6 +39,18 @@ export default function App() {
   return (
     <RouterProvider>
       <AppProvider>
+        <div style={{
+          background: '#172033',
+          color: '#b9c9ef',
+          padding: '8px 16px',
+          textAlign: 'center',
+          fontSize: '12px',
+          borderBottom: '1px solid #34415a'
+        }}>
+          PUBLIC DEMO — Sample results only. No live training,
+          server uploads or external LLM connections.
+          Do not enter real API keys.
+        </div>
         <AppRoutes />
       </AppProvider>
     </RouterProvider>

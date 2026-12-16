@@ -313,10 +313,11 @@ export function SettingsPage() {
                             <input
                               id={`${pid}-key`}
                               type="password"
+                              disabled
                               value={p.apiKey ?? ''}
                               readOnly={!isEditable}
                               placeholder={
-                                pid === 'openrouter' ? 'Enter sk-or-v1-… key' : 'Paste new API key…'
+                                pid === 'openrouter' ? 'Disabled in public demo' : 'Disabled in public demo'
                               }
                               onChange={(e) =>
                                 markDirty({

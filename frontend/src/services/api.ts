@@ -4,453 +4,377 @@ import {
   DEFAULT_DIABETES_DATASET,
   DEFAULT_RESULTS_DETAIL,
   DEFAULT_SETTINGS,
-  INITIAL_EXPERIMENTS,
+  BEST_MODEL_CODE,
+  PROVIDER_MODELS,
 } from '../data/mockData';
+
 import type {
-  ActiveExperimentDetail,
   AppSettings,
   ExperimentConfig,
-  ExperimentResultsDetail,
   ExperimentSummary,
-  ExperimentHistoryResponse,
+  ExperimentStatus,
+  ExperimentStatusResponse,
+  ExperimentResultsResponse,
+  ExperimentLogsResponse,
+  ExperimentStartResponse,
+  ApprovalResponse,
+  ApprovalDecision,
   ParsedDataset,
   ProviderId,
-  ProviderLabel,
+  ProgressEvent,
 } from '../types/iteraml';
+
 import { parseCsvContent } from '../utils/csvParser';
-import type { ExperimentStartResponse } from '../types/iteraml';
-import type {
-  DatasetUploadResponse,
-  ProviderModelsResponse,
-} from '../types/iteraml';
 
+const SAMPLE_ID = 'demo-sample-001';
 
-import type {
-  ExperimentLogsResponse,
-} from '../types/iteraml';
-
-import type {
-  ExperimentStatusResponse,
-  ApprovalDecision,
-  ApprovalResponse,
-} from '../types/iteraml';
-
-import type {
-  ExperimentResultsResponse,
-} from '../types/iteraml';
-
-const API_BASE_URL = '/api';
-
-async function apiRequest<T>(
-  endpoint: string,
-  options: RequestInit = {}
-): Promise<T> {
-  const response = await fetch(
-    `${API_BASE_URL}${endpoint}`,
-    options
-  );
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-
-    throw new Error(
-      typeof error?.detail === 'string'
-        ? error.detail
-        : `API request failed: ${response.status}`
-    );
-  }
-
-  return response.json() as Promise<T>;
-}
-const STORAGE_KEYS = {
-  settings: 'iteraml_settings_v1',
-  experiments: 'iteraml_experiments_v1',
+const SAMPLE: ExperimentSummary = {
+  id: SAMPLE_ID,
+  name: 'Diabetes Classification — Sample',
+  dataset: 'diabetes.csv',
+  task: 'Classification',
+  status: 'completed',
+  bestModel: 'LogisticRegression',
+  metric: 'recall',
+  score: 0.831,
+  provider: 'Ollama',
+  llm: 'gpt-oss:20b',
+  durationSec: 15,
+  duration: '15s',
+  createdOrder: 1,
+  createdAt: new Date().toLocaleString(),
 };
 
-const PROVIDER_LABELS: Record<ProviderId, ProviderLabel> = {
-  ollama: 'Ollama',
-  groq: 'Groq',
-  openai: 'OpenAI',
-  openrouter: 'OpenRouter',
-};
+const STAGES = [
+  ['analyst', 'Analyzing sample dataset'],
+  ['validator', 'Validating project plan'],
+  ['coder', 'Preparing sample Python code'],
+  ['requirements', 'Checking sample dependencies'],
+  ['executor', 'Simulating model training'],
+  ['diagnose', 'Reviewing sample evaluation'],
+  ['improve', 'Simulating model improvement'],
+  ['finalize', 'Preparing sample results'],
+];
 
-function loadStoredExperiments(): ExperimentSummary[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.experiments);
-    if (raw) {
-      const parsed = JSON.parse(raw) as ExperimentSummary[];
-      if (Array.isArray(parsed)) return parsed;
+let experiments = [structuredClone(SAMPLE)];
+let settings = structuredClone(DEFAULT_SETTINGS);
+const startedAt = new Map<string, number>();
+
+function safeSettings(value: AppSettings): AppSettings {
+  const copy = structuredClone(value);
+
+  for (const provider of Object.values(copy.providers)) {
+    delete provider.apiKey;
+    provider.status = 'not_configured';
+    provider.statusText = 'Demo mode — offline';
+  }
+
+  copy.environment.dockerStatus = 'Simulated';
+  copy.environment.healthStatus = 'Demo mode';
+
+  return copy;
+}
+
+settings = safeSettings(settings);
+
+function findExperiment(id: string): ExperimentSummary {
+  const experiment = experiments.find(e => e.id === id);
+
+  if (!experiment) {
+    throw new Error('Sample experiment not found.');
+  }
+
+  return experiment;
+}
+
+function elapsed(id: string): number {
+  const start = startedAt.get(id);
+  return start === undefined
+    ? 15
+    : (Date.now() - start) / 1000;
+}
+
+function updateStatuses() {
+  for (const experiment of experiments) {
+    if (
+      experiment.status === 'running' &&
+      elapsed(experiment.id) >= 15
+    ) {
+      experiment.status = 'completed';
+      experiment.bestModel = 'LogisticRegression';
+      experiment.score = 0.831;
+      experiment.duration = '15s';
+      experiment.durationSec = 15;
     }
-  } catch {
-    // Ignore storage read errors
-  }
-  return structuredClone(INITIAL_EXPERIMENTS);
-}
-
-function saveStoredExperiments(list: ExperimentSummary[]) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.experiments, JSON.stringify(list));
-  } catch {
-    // Ignore storage write errors
   }
 }
-
-function loadStoredSettings(): AppSettings {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.settings);
-    if (raw) {
-      return JSON.parse(raw) as AppSettings;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return structuredClone(DEFAULT_SETTINGS);
-}
-
-function saveStoredSettings(settings: AppSettings) {
-  try {
-    const safeSettings = structuredClone(settings);
-
-    for (const provider of Object.values(safeSettings.providers)) {
-      delete provider.apiKey;
-    }
-
-    localStorage.setItem(
-      STORAGE_KEYS.settings,
-      JSON.stringify(safeSettings)
-    );
-  } catch {
-    // Ignore storage write errors
-  }
-}
-
-let experimentsCache: ExperimentSummary[] = loadStoredExperiments();
-let settingsCache: AppSettings = loadStoredSettings();
 
 export const workspaceApi = {
   async getSampleDataset(): Promise<ParsedDataset> {
-    return DEFAULT_DIABETES_DATASET;
+    return structuredClone(DEFAULT_DIABETES_DATASET);
   },
 
   async parseCsvFile(file: File): Promise<ParsedDataset> {
-  const text = await file.text();
-  const parsed = parseCsvContent(text, file.name);
-
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const uploaded = await apiRequest<DatasetUploadResponse>(
-    '/datasets',
-    {
-      method: 'POST',
-      body: formData,
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error('Demo CSV limit is 10 MB.');
     }
-  );
 
-  return {
-    ...parsed,
-    datasetId: uploaded.dataset_id,
-    totalRows: uploaded.rows,
-    totalColumns: uploaded.columns,
-  };
-},
-  async parseCsvText(csvText: string, fileName: string): Promise<ParsedDataset> {
+    return {
+      ...parseCsvContent(await file.text(), file.name),
+      datasetId: 'browser-local',
+    };
+  },
+
+  async parseCsvText(
+    csvText: string,
+    fileName: string
+  ): Promise<ParsedDataset> {
     return parseCsvContent(csvText, fileName);
   },
 };
 
 export const experimentsApi = {
   async listExperiments(): Promise<ExperimentSummary[]> {
-    const rows = await apiRequest<ExperimentHistoryResponse[]>('/experiments');
-    return rows.map((row, index) => ({
-      id: row.experiment_id,
-      name: row.experiment_id.slice(0, 8),
-      dataset: '—',
-      task: row.task_type === 'classification' ? 'Classification'
-        : row.task_type === 'regression' ? 'Regression' : 'Unknown',
-      status: row.status,
-      bestModel: row.best_model ?? '—',
-      metric: row.metric ?? '—',
-      score: row.best_score,
-      provider: 'Unknown',
-      llm: '—',
-      durationSec: 0,
+    updateStatuses();
+    return structuredClone(experiments);
+  },
+
+  async startExperiment(
+    config: ExperimentConfig,
+    dataset: ParsedDataset | null
+  ) {
+    if (!dataset) {
+      throw new Error('Select a dataset first.');
+    }
+
+    updateStatuses();
+
+    if (experiments.some(e => e.status === 'running')) {
+      throw new Error('A demo experiment is already running.');
+    }
+
+    const id = `demo-${crypto.randomUUID()}`;
+
+    experiments.unshift({
+      ...structuredClone(SAMPLE),
+      id,
+      name: config.name || 'Simulated diabetes experiment',
+      status: 'running',
+      bestModel: '—',
+      score: null,
       duration: '—',
-      createdOrder: rows.length - index,
-      createdAt: new Date(row.created_at).toLocaleString(),
-    }));
+      durationSec: 0,
+      createdOrder: Date.now(),
+      createdAt: new Date().toLocaleString(),
+    });
+
+    startedAt.set(id, Date.now());
+
+    return {
+      experimentId: id,
+      shouldPauseForOutliers: false,
+    };
   },
+
+  async getExperimentStatus(
+    id: string,
+    _signal?: AbortSignal
+  ): Promise<ExperimentStatusResponse> {
+    updateStatuses();
+
+    return {
+      experiment_id: id,
+      status: findExperiment(id).status,
+      created_at: new Date(
+        startedAt.get(id) ?? Date.now()
+      ).toISOString(),
+      error: null,
+    };
+  },
+
   async getLogs(
-      id: string,
-      signal?: AbortSignal
-    ): Promise<ExperimentLogsResponse> {
-      return apiRequest<ExperimentLogsResponse>(
-        `/experiments/${id}/logs`,
-        { signal }
-      );
-    },
+    id: string,
+    _signal?: AbortSignal
+  ): Promise<ExperimentLogsResponse> {
+    findExperiment(id);
 
-  async resetDemoExperiments(): Promise<ExperimentSummary[]> {
-    experimentsCache = structuredClone(INITIAL_EXPERIMENTS);
-    saveStoredExperiments(experimentsCache);
-    return structuredClone(experimentsCache);
+    const count = Math.min(
+      STAGES.length,
+      Math.floor(elapsed(id) / 2) + 1
+    );
+
+    const logs: ProgressEvent[] = STAGES
+      .slice(0, count)
+      .map(([stage, message], index) => ({
+        id: `${id}-${index}`,
+        timestamp: new Date(
+          (startedAt.get(id) ?? Date.now()) + index * 2000
+        ).toLocaleTimeString(),
+        stage,
+        level: '[INFO]',
+        message: `[DEMO] ${message}`,
+      }));
+
+    return { experiment_id: id, logs };
   },
 
-  async clearAllExperiments(): Promise<ExperimentSummary[]> {
-    experimentsCache = [];
-    saveStoredExperiments(experimentsCache);
-    return [];
-  },
   async getRealResults(
     id: string,
-    signal?: AbortSignal
+    _signal?: AbortSignal
   ): Promise<ExperimentResultsResponse> {
-    return apiRequest<ExperimentResultsResponse>(
-      `/experiments/${id}/results`,
-      { signal }
-    );
+    findExperiment(id);
+
+    return {
+      experiment_id: id,
+      status: 'completed',
+      best_model: 'LogisticRegression',
+      best_score: 0.831,
+      target_score: 0.8,
+      task_type: 'classification',
+      target_column: 'Outcome',
+      metric: 'recall',
+      test_metrics: {
+        recall: 0.818,
+        note: 'Illustrative sample metrics — no live training',
+      },
+      history: [
+        { round: 1, scores: { LogisticRegression: 0.742 } },
+        { round: 2, scores: { LogisticRegression: 0.785 } },
+        { round: 3, scores: { LogisticRegression: 0.812 } },
+        { round: 4, scores: { LogisticRegression: 0.831 } },
+      ],
+      error: null,
+    };
   },
 
   async getArtifact(
     id: string,
     filename: string,
-    signal?: AbortSignal
+    _signal?: AbortSignal
   ): Promise<Blob | null> {
-    const response = await fetch(
-      `${API_BASE_URL}/experiments/${id}/artifacts/${encodeURIComponent(filename)}`,
-      { signal }
-    );
+    findExperiment(id);
 
-    if (response.status === 404) {
-      return null;
-    }
+    const files: Record<string, string> = {
+      'best_model.py':
+        '# DEMO: illustrative sample code\n' + BEST_MODEL_CODE,
 
-    if (!response.ok) {
-      throw new Error(
-        `Artifact request failed: ${response.status}`
-      );
-    }
+      'plan.txt':
+        'DEMO PROJECT PLAN\n\n' +
+        'Task: Diabetes classification\n' +
+        'Target: Outcome\n' +
+        'Metric: Recall\n' +
+        'Validation: Stratified 5-fold CV\n',
 
-    return response.blob();
-  },
-  async getExperimentStatus(
-  id: string,
-  signal?: AbortSignal
-  ): Promise<ExperimentStatusResponse> {
-    return apiRequest<ExperimentStatusResponse>(
-      `/experiments/${id}`,
-      { signal }
-    );
+      'report.md':
+        '# Sample Experiment Report\n\n' +
+        'This is a simulated IteraML experiment.\n\n' +
+        'Best model: LogisticRegression\n' +
+        'Sample CV recall: 0.831\n' +
+        'Sample test recall: 0.818\n\n' +
+        'No model was trained during this demo.',
+
+      'best_output.txt':
+        'DEMO OUTPUT\nCV recall: 0.831\nTest recall: 0.818\n',
+
+      'generated_requirements.txt':
+        'numpy\npandas\nscikit-learn\n',
+    };
+
+    return Object.hasOwn(files, filename)
+      ? new Blob([files[filename]], { type: 'text/plain' })
+      : null;
   },
 
   async getApproval(
     id: string,
-    signal?: AbortSignal
+    _signal?: AbortSignal
   ): Promise<ApprovalResponse> {
-    return apiRequest<ApprovalResponse>(
-      `/experiments/${id}/approval`,
-      { signal }
-    );
-  },
-
-  async deleteExperiment(id: string): Promise<ExperimentSummary[]> {
-    experimentsCache = experimentsCache.filter((exp) => exp.id !== id);
-    saveStoredExperiments(experimentsCache);
-    return structuredClone(experimentsCache);
-  },
-
-  async startExperiment(
-  config: ExperimentConfig,
-  dataset: ParsedDataset | null
-): Promise<{ experimentId: string; shouldPauseForOutliers: boolean }> {
-
-  if (!dataset?.datasetId) {
-    throw new Error('Upload a CSV file before starting an experiment.');
-  }
-
-  const apiKey = settingsCache.providers[config.provider].apiKey;
-
-  if (config.provider !== 'ollama' && !apiKey?.trim()) {
-    throw new Error('Configure your provider API key in Settings.');
-  }
-
-  const queryParts = [config.objective.trim()];
-
-  if (config.targetColumn !== 'auto') {
-    queryParts.push(`Target column: ${config.targetColumn}.`);
-  }
-
-  if (config.evaluationMetric !== 'auto') {
-    queryParts.push(`Evaluation metric: ${config.evaluationMetric}.`);
-  }
-
-  const response = await apiRequest<ExperimentStartResponse>(
-    '/experiments',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
+    return {
+      experiment_id: id,
+      status: 'awaiting_approval',
+      approval: {
+        message: 'Sample outlier review',
+        question: 'Continue the simulated experiment?',
       },
-      body: JSON.stringify({
-        dataset_id: dataset.datasetId,
-        user_query: queryParts.join('\n'),
-        provider: config.provider,
-        model: config.model,
-        api_key: apiKey || null,
-        target_score: config.targetScore.trim()
-          ? Number(config.targetScore)
-          : 0.8,
-      }),
-    }
-  );
-
-  return {
-    experimentId: response.experiment_id,
-    shouldPauseForOutliers: false,
-  };
-},
-
-  async getActiveExperiment(id?: string): Promise<ActiveExperimentDetail> {
-    const summary = id ? experimentsCache.find((e) => e.id === id) : undefined;
-    if (id === 'exp-2' || summary?.status === 'awaiting_approval') {
-      const detail = structuredClone(DEFAULT_ACTIVE_PAUSED);
-      if (summary) {
-        detail.id = summary.id;
-        detail.name = summary.name;
-      }
-      return detail;
-    }
-
-    const detail = structuredClone(DEFAULT_ACTIVE_RUNNING);
-    if (summary) {
-      detail.id = summary.id;
-      detail.name = summary.name;
-      if (summary.status === 'failed') {
-        detail.status = 'failed';
-        detail.statusLabel = 'Failed · Iteration 1';
-      } else if (summary.status === 'cancelled') {
-        detail.status = 'cancelled';
-        detail.statusLabel = 'Cancelled · Iteration 2';
-      }
-    }
-    return detail;
-  },
-
-  async getPausedExperiment(id?: string): Promise<ActiveExperimentDetail> {
-    const summary = id ? experimentsCache.find((e) => e.id === id) : undefined;
-    const detail = structuredClone(DEFAULT_ACTIVE_PAUSED);
-    if (summary) {
-      detail.id = summary.id;
-      detail.name = summary.name;
-    }
-    return detail;
+    };
   },
 
   async submitOutlierDecision(
     id: string,
-    decision: ApprovalDecision
+    _decision: ApprovalDecision
   ): Promise<ExperimentStartResponse> {
-    return apiRequest<ExperimentStartResponse>(
-      `/experiments/${id}/approval`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ decision }),
-      }
-    );
-  },
-  async cancelExperiment(id: string): Promise<void> {
-    experimentsCache = experimentsCache.map((e) =>
-      e.id === id ? { ...e, status: 'cancelled' } : e
-    );
-    saveStoredExperiments(experimentsCache);
+    findExperiment(id).status = 'running';
+    startedAt.set(id, Date.now());
+
+    return {
+      experiment_id: id,
+      status: 'running',
+    };
   },
 
-  async getExperimentResults(id?: string): Promise<ExperimentResultsDetail> {
-    const summary = id ? experimentsCache.find((e) => e.id === id) : undefined;
-    const result = structuredClone(DEFAULT_RESULTS_DETAIL);
-    if (summary) {
-      result.id = summary.id;
-      result.name = summary.name;
-      result.dataset = summary.dataset;
-      if (summary.task !== 'Unknown') result.task = summary.task;
-      if (summary.score !== null) {
-        result.bestCvScore = summary.score.toFixed(3);
-      }
-      if (summary.bestModel && summary.bestModel !== '—') {
-        result.bestModel = summary.bestModel;
-      }
-    }
-    return result;
+  async getActiveExperiment(_id?: string) {
+    return structuredClone(DEFAULT_ACTIVE_RUNNING);
+  },
+
+  async getPausedExperiment(_id?: string) {
+    return structuredClone(DEFAULT_ACTIVE_PAUSED);
+  },
+
+  async getExperimentResults(_id?: string) {
+    return structuredClone(DEFAULT_RESULTS_DETAIL);
+  },
+
+  async cancelExperiment(id: string) {
+    findExperiment(id).status = 'cancelled';
+  },
+
+  async deleteExperiment(id: string) {
+    experiments = experiments.filter(e => e.id !== id);
+    startedAt.delete(id);
+    return structuredClone(experiments);
+  },
+
+  async clearAllExperiments() {
+    experiments = [];
+    startedAt.clear();
+    return [];
+  },
+
+  async resetDemoExperiments() {
+    experiments = [structuredClone(SAMPLE)];
+    startedAt.clear();
+    return structuredClone(experiments);
   },
 };
 
 export const settingsApi = {
-  async listModels(
-  provider: ProviderId,
-  apiKey?: string
-): Promise<string[]> {
-  const response = await apiRequest<ProviderModelsResponse>(
-    '/providers/models',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        provider,
-        api_key: apiKey || null,
-      }),
-    }
-  );
-
-  return response.models;
-},
-  async getSettings(): Promise<AppSettings> {
-    return structuredClone(settingsCache);
-  
+  async listModels(provider: ProviderId, _apiKey?: string) {
+    return structuredClone(PROVIDER_MODELS[provider]);
   },
 
-  async saveSettings(next: AppSettings): Promise<AppSettings> {
-    settingsCache = structuredClone(next);
-    saveStoredSettings(settingsCache);
-    return structuredClone(settingsCache);
+  async getSettings() {
+    return structuredClone(settings);
   },
 
-  async resetDefaults(): Promise<AppSettings> {
-    settingsCache = structuredClone(DEFAULT_SETTINGS);
-    saveStoredSettings(settingsCache);
-    return structuredClone(settingsCache);
+  async saveSettings(next: AppSettings) {
+    settings = safeSettings(next);
+    return structuredClone(settings);
+  },
+
+  async resetDefaults() {
+    settings = safeSettings(DEFAULT_SETTINGS);
+    return structuredClone(settings);
   },
 
   async testConnection(
     provider: ProviderId,
-    apiKey?: string,
+    _apiKey?: string,
     _serverUrl?: string
-  ): Promise<{
-    ok: boolean;
-    message: string;
-    models: string[];
-  }> {
-    try {
-      const models = await this.listModels(provider, apiKey);
-
-      return {
-        ok: true,
-        message: `Connection verified. ${models.length} models available.`,
-        models,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Connection failed',
-        models: [],
-      };
-    }
+  ) {
+    return {
+      ok: false,
+      message: 'External LLM connections are disabled in the public demo.',
+      models: structuredClone(PROVIDER_MODELS[provider]),
+    };
   },
 };

@@ -72,10 +72,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [workspaceDataset, setWorkspaceDataset] =
-  useState<ParsedDataset | null>(null);
+  useState<ParsedDataset | null>(DEFAULT_DIABETES_DATASET);
   
   const [workspaceConfig, setWorkspaceConfig] =
-  useState<ExperimentConfig>(EMPTY_WORKSPACE_CONFIG);
+  useState<ExperimentConfig>(DEFAULT_WORKSPACE_CONFIG);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const refreshExperiments = useCallback(async () => {
