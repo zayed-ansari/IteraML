@@ -4,35 +4,114 @@
 
 Plan. Generate. Train. Evaluate. Improve.
 
-IteraML is an LLM-powered multi-agent system that automates the process of building machine learning solutions from tabular datasets. Given a CSV dataset and a natural language objective, the system generates an ML plan, writes executable Python code, trains candidate models, evaluates their performance, diagnoses execution failures, and iteratively improves the solution.
+![Version](https://img.shields.io/badge/version-2.0.0-blue)
+![Python](https://img.shields.io/badge/Python-3.12-blue)
+![React](https://img.shields.io/badge/React-19-61DAFB)
+![Tests](https://img.shields.io/badge/tests-103%20passed-brightgreen)
+![Deployment](https://img.shields.io/badge/deployment-Azure-0078D4)
+
+IteraML is an LLM-powered multi-agent system that automates the process of building machine learning solutions from tabular datasets.
+
+Given a CSV dataset and a natural language objective, the system generates an ML plan, writes executable Python code, trains candidate models, evaluates their performance, diagnoses execution failures, and iteratively improves the solution.
 
 ## Demo
 
+![IteraML v2.0 Demo](assets/demo.gif)
+
+> End-to-end autonomous multiclass classification.
+> Actual execution time: approximately 5 minutes.
+> Recording accelerated 4× for demonstration.
+
+## Live Demo
+
+| Application | Access |
+|---|---|
+| [Public Interactive Demo](https://iteraml-demo.centralindia.cloudapp.azure.com/) | No authentication required |
+| [Live ML Application](https://iteraml-demo.centralindia.cloudapp.azure.com:8443/) | Credentials available upon request |
+
+The public demo provides an interactive simulation of the IteraML workflow without requiring API keys, server-side uploads or live model training.
+
+The authenticated application performs actual agent execution, code generation, machine learning training and evaluation.
+
+For access to the live application, contact me through [X/Twitter](https://x.com/zayedansari2004).
+
+Hosted availability depends on the Azure VM running.
+
+## What's New in v2.0.0
+
+- Redesigned React and TypeScript experiment workspace.
+- FastAPI backend with REST endpoints.
+- SQLite-backed persistent experiment history.
+- Live experiment monitoring and execution logs.
+- Human-in-the-loop approval through the web interface.
+- Interactive experiment results and artifact downloads.
+- Hardened Docker execution sandbox.
+- Bounded execution output and automatic workspace cleanup.
+- Single-active-experiment admission control.
+- Improved API credential lifecycle management.
+- Microsoft Azure deployment with Nginx, HTTPS and systemd.
+- Standalone interactive public demo.
+- 103 passing automated tests.
+
+## Recorded Demo
+
 ![IteraML Demo](assets/demo.gif)
 
-> End-to-end autonomous ML workflow using OpenAI.
+> Recording of an earlier IteraML interface demonstrating the
+> end-to-end autonomous ML workflow using OpenAI.
 > Recording accelerated 3× for demonstration.
 
 ## Key Features
 
-- Natural language-driven machine learning project generation.
+### Autonomous Machine Learning
+
+- Natural language-driven ML project generation.
 - Automated dataset inspection and ML planning.
 - Dataset, target column and dependency validation.
-- Interactive IQR-based outlier handling for regression tasks.
 - Automated Python code generation.
-- Support for regression, binary classification and multiclass classification.
+- Regression, binary classification and multiclass classification.
 - Cross-validation-based model selection.
 - Automatic error diagnosis and execution retries.
 - Deterministic repair of known import errors.
 - Iterative model improvement with patience-based early stopping.
-- Best-performing script and evaluation result preservation.
-- Configurable execution timeouts and workflow runtime budgets.
-- Automated EDA visualizations and experiment reports.
-- Multiple LLM providers: Ollama, OpenAI, Groq and OpenRouter.
-- Dynamic model discovery and compatibility validation.
-- Interactive Streamlit dashboard with live execution logs.
-- Docker-isolated execution with resource limits.
 - Conditional, task-specific prompt optimization.
+
+### Experiment Management
+
+- Interactive React-based experiment workspace.
+- Background experiment execution.
+- Persistent experiment history.
+- Live workflow progress and execution logs.
+- Configurable target cross-validation scores.
+- Interactive IQR-based outlier handling.
+- Human-in-the-loop workflow approval.
+- Automated EDA visualizations and experiment reports.
+- Best-performing script preservation.
+- Downloadable experiment artifacts.
+
+### LLM Integration
+
+- Ollama for local inference.
+- OpenAI.
+- Groq.
+- OpenRouter.
+- Dynamic model discovery.
+- Structured output compatibility validation.
+- Configurable inference providers and models.
+
+### Execution and Security
+
+- Docker-isolated execution of generated Python code.
+- CPU, memory and process limits.
+- Disabled sandbox network access.
+- Non-root container execution.
+- Read-only container filesystem.
+- Restricted dependency management.
+- Configurable execution timeouts.
+- Overall cooperative workflow runtime budgets.
+- Bounded standard output and error streams.
+- Automatic sandbox workspace cleanup.
+- Single-active-experiment admission control.
 
 ## System Architecture
 
@@ -58,29 +137,66 @@ IteraML uses LangGraph to orchestrate a stateful workflow consisting of LLM-powe
 
 The workflow terminates when the requested CV score is achieved, improvement opportunities are exhausted, patience-based early stopping is triggered, or configured execution limits prevent further progress.
 
-### Execution Architecture
+### Application Architecture
 
-The Streamlit interface communicates with the workflow engine through a persistent background worker. Generated scripts are executed in isolated Docker containers rather than directly in the application environment.
+```text
+React + TypeScript Frontend
+            |
+            v
+       FastAPI REST API
+            |
+            v
+    Experiment Manager <----> SQLite
+            |
+            v
+     Background Worker
+            |
+            v
+     LangGraph Workflow <----> LLM Provider
+            |
+            v
+     Docker Execution Sandbox
+            |
+            v
+    Evaluation and Artifacts
+```
 
-Each experiment has a separate working directory. The dashboard monitors execution progress, collects logs, handles user approval requests and displays the resulting artifacts.
+The frontend communicates with the FastAPI backend through REST endpoints.
+
+The experiment manager handles experiment admission, background execution, state transitions, progress updates and persistence.
+
+Generated Python scripts are executed inside restricted Docker containers rather than directly in the application environment.
+
+Each experiment maintains its own working directory and generated artifacts.
+
+The frontend monitors experiment progress, handles approval requests and displays the resulting evaluation metrics and artifacts.
 
 ## Technology Stack
 
 | Technology | Purpose |
 |---|---|
-| Python | Core application |
+| Python | Core application and ML workflow |
+| React | Interactive frontend |
+| TypeScript | Frontend type safety |
+| Vite | Frontend development and build tooling |
+| Tailwind CSS | User interface styling |
+| FastAPI | REST API and frontend serving |
+| Uvicorn | ASGI application server |
+| SQLite | Experiment history persistence |
 | LangGraph | Stateful agent orchestration |
 | LangChain | LLM integration and structured outputs |
-| Streamlit | Interactive web interface |
+| Pydantic | Data validation and structured schemas |
 | Docker | Restricted generated code execution |
 | Ollama | Local LLM inference |
 | OpenAI, Groq, OpenRouter | Cloud inference providers |
-| Pydantic | Structured output schemas |
 | Pandas and NumPy | Dataset processing |
 | Scikit-learn | Machine learning and evaluation |
 | Matplotlib | Exploratory data visualization |
-| Pytest | Automated testing |
 | AST | Deterministic Python import repair |
+| Pytest | Automated testing |
+| Nginx | Reverse proxy, authentication and HTTPS |
+| systemd | Backend service management |
+| Microsoft Azure | Hosted infrastructure |
 
 Additional ML libraries are selected according to the generated ML plan and the available sandbox environment.
 
@@ -88,11 +204,15 @@ Additional ML libraries are selected according to the generated ML plan and the 
 
 ### Prerequisites
 
-- Python 3.12 recommended
-- Git
-- Docker installed and running
-- Ollama for local inference, or an API key for a supported cloud provider
-- Sufficient computational resources for the selected local model
+- Python 3.12 recommended.
+- Node.js 22.12+ or a compatible newer version.
+- npm.
+- Git.
+- Docker installed and running.
+- Linux environment recommended.
+- Ollama for local inference or an API key for a supported cloud provider.
+
+Native Windows sandbox execution is not currently supported by the bounded-output implementation. A Linux environment or WSL2 with Docker integration is recommended.
 
 ### Installation
 
@@ -109,22 +229,16 @@ Create a virtual environment:
 python -m venv .venv
 ```
 
-Activate the environment on Linux or macOS:
+Activate the environment:
 
 ```bash
 source .venv/bin/activate
 ```
 
-On Windows PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
 Install application dependencies:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-web.txt
 ```
 
 ### Build the Docker Sandbox
@@ -135,11 +249,45 @@ Ensure Docker is running, then build the execution image:
 docker build -t iteraml-sandbox:1.0 -f sandbox/Dockerfile sandbox/
 ```
 
-The sandbox contains the ML libraries required for generated scripts. Dependencies are validated against the supported package inventory rather than installed dynamically during each experiment.
+Generate the installed package inventory:
+
+```bash
+docker run --rm --network none iteraml-sandbox:1.0 \
+    python -m pip list --format=json > sandbox/packages.json
+```
+
+The sandbox contains the ML libraries required for generated scripts.
+
+Dependencies are validated against the supported package inventory rather than installed dynamically during each experiment.
+
+### Build the Frontend
+
+```bash
+cd frontend
+npm ci
+npm run build
+cd ..
+```
+
+### Start the Application
+
+```bash
+python -m uvicorn backend.production:app \
+    --host 127.0.0.1 \
+    --port 8000
+```
+
+Open the application in your browser:
+
+http://127.0.0.1:8000
+
+The production application serves the compiled React frontend and mounts the FastAPI endpoints under `/api`.
+
+## LLM Configuration
 
 ### Local Inference with Ollama
 
-For local inference, download the default model:
+Download a compatible model:
 
 ```bash
 ollama pull gpt-oss:20b
@@ -153,15 +301,19 @@ ollama serve
 
 Skip this command if the Ollama server is already running.
 
-The default Ollama endpoint is `http://localhost:11434`.
+The default Ollama endpoint is:
+
+```text
+http://localhost:11434
+```
 
 Local inference performance depends on available CPU, GPU and memory resources.
 
 ### Cloud Inference
 
-IteraML also supports OpenAI, Groq and OpenRouter through their respective APIs.
+IteraML supports OpenAI, Groq and OpenRouter through their respective APIs.
 
-Select the desired provider, enter a compatible model name and supply your API key through the dashboard.
+Select the desired provider, choose a compatible model and supply your API key through the application settings.
 
 Cloud inference may incur API usage charges. Model availability, structured output compatibility and rate limits vary by provider.
 
@@ -171,24 +323,41 @@ Never commit API keys to the repository.
 
 ### Web Interface
 
-Launch the Streamlit application:
+1. Open the application.
+2. Configure an inference provider and model.
+3. Upload a CSV dataset.
+4. Describe the machine learning objective.
+5. Configure the target cross-validation score.
+6. Start the experiment.
+7. Approve an outlier strategy if requested.
+8. Monitor workflow execution.
+9. Review model performance and evaluation metrics.
+10. Download generated scripts, reports and available artifacts.
 
-```bash
-python -m streamlit run app.py --server.address 127.0.0.1
+The web interface currently supports CSV uploads up to 10 MB.
+
+### Example Objectives
+
+Regression:
+
+```text
+Predict house prices using the available numerical
+and categorical features.
 ```
 
-Open the local URL displayed in the terminal.
+Binary classification:
 
-1. Select an inference provider and model.
-2. Upload a CSV dataset.
-3. Describe the machine learning objective.
-4. Configure the target CV score and execution limits.
-5. Start the experiment.
-6. Approve an outlier strategy if requested.
-7. Monitor workflow execution.
-8. Review model performance, evaluation metrics, EDA and generated artifacts.
+```text
+Predict whether a passenger survived using Survived
+as the target column.
+```
 
-The interface currently supports CSV uploads up to 25 MB.
+Multiclass classification:
+
+```text
+Classify penguin species using the available
+physical measurements.
+```
 
 ### Command-Line Interface
 
@@ -245,18 +414,18 @@ IteraML selects models using mean cross-validation scores rather than held-out t
 
 ### Regression
 
-- R² — primary selection metric
+- R²
 - Mean Absolute Error (MAE)
 - Root Mean Squared Error (RMSE)
 
 ### Classification
 
-- Accuracy — primary selection metric
+- Accuracy
 - Weighted F1-score
 - Confusion matrix
 - ROC-AUC where applicable for binary classification
 
-The system preserves the best-performing generated script according to its CV score, even if subsequent improvement attempts produce worse results.
+The system preserves the best-performing generated script according to its cross-validation score, even if subsequent improvement attempts produce worse results.
 
 The workflow also reports the absolute difference between the best CV score and the corresponding test score, flagging discrepancies greater than 0.15.
 
@@ -266,7 +435,9 @@ For regression tasks, IteraML detects potential upper-tail target outliers using
 
 The workflow pauses and requests user approval before removing any observations.
 
-Users can select an available threshold or retain all rows. The selected decision is recorded in the final experiment report.
+Users can select an available threshold or retain all rows.
+
+The selected decision is recorded in the final experiment report.
 
 Outlier removal changes the evaluated population and should be chosen according to the characteristics of the dataset rather than solely to improve model scores.
 
@@ -290,12 +461,12 @@ Housing scores represent R². Classification scores represent accuracy.
 Local Penguins experiments were conducted using GPT-OSS 20B to observe the impact of conditional prompts and deterministic code repair.
 
 | Execution Configuration | Runtime | Best CV | Test Accuracy |
-|---|---:|---:|---:|
+|---|---|---:|---:|
 | Initial browser workflow | 15m 16s | 0.9913 | 1.0000 |
 | Conditional prompts | 12m 49s | 0.9855 | 1.0000 |
 | Optimized workflow | 10m 03s | 0.9855 | 0.9855 |
 
-The latest optimized local experiment demonstrated an observed runtime reduction of approximately 34.17% compared with the initial browser workflow.
+The optimized local experiment demonstrated an observed runtime reduction of approximately 34.17% compared with the initial browser workflow.
 
 Cloud inference using OpenAI also successfully completed an end-to-end experiment in approximately one minute.
 
@@ -303,7 +474,7 @@ The cloud and local runs use different inference environments and should not be 
 
 ### Regression Integration Test
 
-The v1.1 dashboard was also tested using the Housing dataset.
+The v1.1 dashboard was tested using the Housing dataset.
 
 | Metric | Result |
 |---|---|
@@ -318,6 +489,26 @@ The v1.1 dashboard was also tested using the Housing dataset.
 | Status | Partial success — previous best model preserved |
 
 The regression experiment verified human-in-the-loop approval, workflow resumption, iterative improvement and preservation of successful results when the runtime budget was exhausted.
+
+### v2.0 Deployment Validation
+
+The hosted application was validated on Microsoft Azure through end-to-end regression experiments.
+
+The validation covered:
+
+- CSV dataset upload.
+- LLM provider configuration.
+- Experiment submission.
+- Background agent execution.
+- Docker-based model training.
+- Cross-validation and test evaluation.
+- Experiment result retrieval.
+- Artifact downloads.
+- Sandbox workspace cleanup.
+- Experiment admission control.
+- Sandbox output and timeout enforcement.
+
+The public demo was also tested independently from the live backend.
 
 ### Observations
 
@@ -358,27 +549,125 @@ output/
 
 A cleaned CSV is also preserved when outlier removal is selected.
 
-Available artifacts depend on the execution outcome. The web interface provides access to generated reports and downloadable files.
+Available artifacts depend on the execution outcome.
+
+The web interface provides access to generated reports and downloadable files.
+
+## Deployment
+
+IteraML v2 is deployed on a Microsoft Azure virtual machine running Ubuntu.
+
+### Infrastructure
+
+| Component | Configuration |
+|---|---|
+| Cloud Provider | Microsoft Azure |
+| Operating System | Ubuntu 24.04 |
+| Application Server | Uvicorn |
+| Reverse Proxy | Nginx |
+| Process Management | systemd |
+| Execution Environment | Docker |
+| Persistence | SQLite |
+| Transport Security | HTTPS with Let's Encrypt |
+| Live Application Access | HTTP Basic Authentication |
+
+### Deployment Architecture
+
+```text
+                         Internet
+                            |
+                            v
+                      Azure Firewall
+                            |
+                            v
+                          Nginx
+                      /           \
+                     /             \
+               HTTPS 443        HTTPS 8443
+                   |                 |
+                   v                 v
+              Public Demo       Authentication
+              Static React           |
+                                     v
+                              FastAPI + React
+                                     |
+                                     v
+                              LangGraph Engine
+                                     |
+                                     v
+                               Docker Sandbox
+```
+
+The public demo is served independently as a static application and does not communicate with the live ML backend.
+
+The live backend is bound to the local interface and accessed through an authenticated Nginx reverse proxy.
+
+### Deployment Security Controls
+
+- HTTPS encryption.
+- Restricted SSH access.
+- Authenticated live application.
+- Request rate limiting.
+- Connection limits.
+- Request body size limits.
+- Private backend binding.
+- Restricted Docker execution.
+- CPU and memory limits.
+- Container process limits.
+- Disabled container network access.
+- Non-root container execution.
+- Read-only container filesystem.
+- 1 MiB combined execution output limit.
+- Size-limited temporary sandbox workspace.
+- Automatic workspace cleanup.
+- Single-active-experiment admission control.
+- Reduced retention of API credential references after experiment completion.
+
+These controls reduce execution and resource-abuse risks but do not constitute a complete multi-tenant security architecture.
 
 ## Testing
 
-IteraML includes 58 automated tests covering workflow decisions, dataset validation, outlier handling, execution failure handling, provider compatibility and sandbox-related functionality.
+IteraML includes 103 automated tests covering:
 
-The test suite uses pytest fixtures, temporary directories and mocked behaviour to verify application logic without requiring expensive LLM inference.
+- Workflow routing and decisions.
+- Dataset validation.
+- Outlier detection and handling.
+- Human-in-the-loop approval.
+- Execution failure handling.
+- Provider compatibility.
+- Experiment lifecycle management.
+- Experiment persistence.
+- History API.
+- Results API.
+- Artifact API.
+- Serialization.
+- Sandbox functionality.
+- Security-related application behavior.
+- Report generation.
 
-Install development dependencies:
+The test suite uses pytest fixtures, temporary directories and mocked behavior to verify application logic without requiring expensive LLM inference.
+
+Install testing dependencies:
 
 ```bash
-python -m pip install -r requirements-dev.txt
+python -m pip install \
+    -r requirements-web.txt \
+    -r requirements-dev.txt
 ```
 
 Run the tests:
 
 ```bash
-python -m pytest tests/ -v
+python -m pytest -q
 ```
 
-Latest local test result: **58 passed.**
+Latest v2 test result:
+
+```text
+103 passed, 1 warning in 4.26s
+```
+
+The warning originates from a dependency deprecation and does not represent a test failure.
 
 ## Project Structure
 
@@ -394,21 +683,63 @@ IteraML/
 ├── evaluation.py
 ├── sandbox_runner.py
 ├── tools.py
-├── requirements.txt
-├── requirements-dev.txt
-├── README.md
-├── .gitignore
-├── .streamlit/
-│   └── config.toml
-├── assets/
-│   └── demo.gif
+│
+├── backend/
+│   ├── __init__.py
+│   ├── api.py
+│   ├── experiments.py
+│   ├── production.py
+│   ├── serialization.py
+│   └── storage.py
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── data/
+│   │   ├── lib/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   ├── types/
+│   │   ├── utils/
+│   │   ├── App.tsx
+│   │   └── main.tsx
+│   ├── design/
+│   ├── package.json
+│   ├── package-lock.json
+│   └── vite.config.ts
+│
 ├── sandbox/
 │   ├── Dockerfile
 │   └── packages.json
+│
+├── tests/
+├── assets/
+│   └── demo.gif
 ├── docs/
 │   └── workflow.png
-└── tests/
+│
+├── requirements.txt
+├── requirements-web.txt
+├── requirements-dev.txt
+├── LICENSE
+└── README.md
 ```
+
+`app.py` contains the legacy Streamlit interface from earlier versions.
+
+The React and FastAPI application is the primary interface for v2.
+
+## Repository Branches
+
+| Branch | Purpose |
+|---|---|
+| `main` | Stable application releases |
+| `dev/v2` | Development of the live ML application |
+| `demo/v2` | Standalone public simulation |
+
+The public demo uses simulated experiment execution and sample evaluation results.
+
+It is intentionally separated from the actual ML application.
 
 ## Limitations
 
@@ -421,8 +752,14 @@ IteraML/
 - Held-out metrics are evaluated during experimental rounds, although model selection is based on CV performance.
 - Generated scripts are preserved rather than guaranteed serialized, deployment-ready model objects.
 - Outlier removal is user-controlled and may affect the population represented by the evaluation dataset.
-- Persistent execution survives ordinary Streamlit reruns but does not guarantee recovery after application restarts or browser session loss.
-- Advanced concurrent experiment execution is not currently supported.
+- Experiment history persists in SQLite, but interrupted experiments are not automatically resumed after application restarts.
+- Only one active web experiment is supported at a time.
+- An experiment awaiting approval can block subsequent experiments.
+- Multi-user data isolation is not currently implemented.
+- Native Windows sandbox execution is not currently supported.
+- Hosted availability depends on the Azure VM running.
+- Sandbox dependencies are not yet fully pinned for reproducible builds.
+- The public demo uses simulated results rather than actual ML training.
 
 ### Security Notice
 
@@ -434,54 +771,98 @@ Docker isolation reduces execution risks but does not guarantee complete protect
 
 When using cloud inference providers, dataset summaries and other experiment context may be transmitted to the selected provider.
 
-IteraML is intended for controlled experimentation and is not currently suitable for unrestricted public execution. Avoid using sensitive datasets or exposing credentials to generated scripts.
+The hosted live application uses access control but does not provide independent user accounts or per-user data isolation.
 
-## Current Capabilities
+IteraML is intended for controlled experimentation and is not currently suitable for unrestricted public execution.
+
+Avoid using sensitive datasets or exposing credentials to generated scripts.
+
+## Release History
 
 ### v1.0 — Core ML Workflow
 
-- Multi-agent workflow orchestration
-- Automated ML planning and code generation
-- Error diagnosis and recovery
-- Iterative improvement and early stopping
-- Experiment reporting and artifact management
-- Regression and classification experiments
+- Multi-agent workflow orchestration.
+- Automated ML planning and code generation.
+- Error diagnosis and recovery.
+- Iterative improvement and early stopping.
+- Experiment reporting and artifact management.
+- Regression and classification experiments.
 
 ### v1.1 — Autonomous ML Workspace
 
-- Multiple inference providers
-- Dynamic model discovery and compatibility validation
-- Interactive Streamlit dashboard
-- Live execution logs and pipeline monitoring
-- Persistent background execution
-- Docker-isolated ML execution
-- Restricted dependency management
-- Human-in-the-loop outlier approval
-- Results visualization and artifact downloads
-- Conditional agent prompt optimization
-- Deterministic import repair
-- 58 passing automated tests
+- Multiple inference providers.
+- Dynamic model discovery and compatibility validation.
+- Interactive Streamlit dashboard.
+- Live execution logs and pipeline monitoring.
+- Background execution.
+- Docker-isolated ML execution.
+- Restricted dependency management.
+- Human-in-the-loop outlier approval.
+- Results visualization and artifact downloads.
+- Conditional agent prompt optimization.
+- Deterministic import repair.
+- 58 passing automated tests.
+
+### v2.0 — Hosted ML Workspace
+
+- React and TypeScript frontend.
+- FastAPI backend.
+- SQLite-backed experiment history.
+- REST-based experiment management.
+- Improved execution controls.
+- Hardened Docker sandbox.
+- API credential lifecycle improvements.
+- Microsoft Azure deployment.
+- HTTPS and authenticated live application.
+- Standalone public interactive demo.
+- 103 passing automated tests.
 
 ## Development Roadmap
 
-### v1.2 — Persistent Agent Memory
+### Agent Intelligence
 
-- PostgreSQL-backed experiment history
-- Retrieval of successful ML strategies
-- Reuse of verified error-resolution strategies
-- Further prompt and inference optimization
-- Improved runtime budget enforcement
+- Persistent agent memory.
+- Retrieval of successful ML strategies.
+- Reuse of verified error-resolution strategies.
+- Further prompt and inference optimization.
+- Improved model evaluation and benchmarking.
 
-### v1.3 — Deployment and Accessibility
+### Backend and Infrastructure
 
-- Concurrent experiment management
-- Stronger execution isolation
-- Secure hosted execution
-- Public demonstration interface
-- Portfolio integration
+- PostgreSQL-backed experiment persistence.
+- Concurrent experiment scheduling.
+- Experiment cancellation and approval expiration.
+- Improved runtime budget enforcement.
+- Reproducible dependency management.
+- Automated deployment pipelines.
+- Infrastructure monitoring and observability.
+
+### Security and Accessibility
+
+- Individual user authentication.
+- Per-user data and artifact isolation.
+- User-specific resource quotas.
+- Stronger execution isolation.
+- Automated dataset and artifact retention policies.
+- Independent public demo hosting.
 
 ## Motivation
 
 IteraML was developed to explore how large language models can go beyond generating isolated code snippets and participate in a complete machine learning engineering workflow.
 
 The project combines LLM-based reasoning with deterministic validation, evaluation, execution control and automated testing to investigate the reliability and practical limitations of agent-driven machine learning development.
+
+The objective is not simply to generate machine learning code, but to build an engineering system capable of planning, executing, evaluating, diagnosing and improving machine learning solutions.
+
+## License
+
+See the [LICENSE](LICENSE) file for licensing information.
+
+## Author
+
+**Zayed Ansari**
+
+- [GitHub](https://github.com/zayed-ansari)
+- [X / Twitter](https://x.com/zayedansari2004)
+
+If you find IteraML interesting, consider starring the repository.
