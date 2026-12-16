@@ -44,3 +44,6 @@ practice.ipynb
 sandbox/runs/
 sandbox/demo/
 check_sandbox.py
+/datasets/uploads/
+/output/api_runs/
+/frontend/design/

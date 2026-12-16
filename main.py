@@ -35,6 +35,7 @@ from sandbox_runner import (
     get_sandbox_packages,
     validate_dependencies,
     prepare_workspace,
+    cleanup_workspace,
     run_in_sandbox,
     collect_artifacts
 )
@@ -258,10 +259,10 @@ def analyst_node(state: MLProjectState, runtime: Runtime[LLMContext]):
    ])
       
    except Exception as e:
-        logger.exception("Analyst failed to generate plan")
+        logger.error("Analyst failed: %s", type(e).__name__)
 
         return {
-            "problems": [f"Analyst could not produce a plan: {e}"],
+            "problems": [f"Analyst could not produce a plan: {type(e).__name__}"],
             "plan_status": "failed",
             "llm_calls": state.get("llm_calls", 0) + 1
         }
@@ -450,7 +451,7 @@ def coding_node(
         )
 
     except Exception as e:
-        logger.exception("Coder inference failed")
+        logger.error("Coder inference failed: %s", type(e).__name__)
 
         return {
             "generated_code": "",
@@ -543,6 +544,7 @@ def executor_node(state: MLProjectState):
             "evaluation_result": "Overall workflow time budget exhausted"
         }
     timeout = min(state.get("execution_timeout", 300),remaining)
+    workspace = None
     try:
         workspace = prepare_workspace(
             dataset_path=state['dataset_name'],
@@ -570,6 +572,14 @@ def executor_node(state: MLProjectState):
         returncode = 1
         status = "failed"
         errors = str(e)
+
+
+    finally:
+        if workspace is not None:
+            try:
+                cleanup_workspace(workspace)
+            except (OSError, ValueError):
+                logger.exception("Workspace cleanup failed")
 
     with open(work_dir /"output.txt", "w", encoding="utf-8") as f:
         f.write("MODEL OUTPUT:\n" + logs + "\n\nWARNINGS / ERRORS:\n" + errors)
@@ -766,7 +776,7 @@ def diagnose_node(
             decision = safe_structured_invoke(routing_llm, messages)
             break
         except Exception as e:
-            print("diagnose call failed:", e)
+            logger.warning("Diagnosis failed: %s", type(e).__name__)
 
     if decision is None:   
         who, why = "coder", "Diagnosis call failed; defaulting to coder."
@@ -825,6 +835,7 @@ def finalize_node(state:MLProjectState):
             "finalization_status": "failed",
             "evaluation_result": "No best_model.py found"
         }
+    workspace = None
     try:
         workspace = prepare_workspace(
             dataset_path=state['dataset_name'],
@@ -860,6 +871,14 @@ def finalize_node(state:MLProjectState):
             "finalization_status": "failed",
             "evaluation_result": str(e)
         }
+
+
+    finally:
+        if workspace is not None:
+            try:
+                cleanup_workspace(workspace)
+            except (OSError, ValueError):
+                logger.exception("Workspace cleanup failed")
 
 # outlier checker node
 def outlier_check_node(state:MLProjectState):
@@ -1073,7 +1092,7 @@ if __name__ == "__main__":
         )
 
     except Exception as e:
-        parser.error(f"Provider connection failed: {e}")
+        parser.error(f"Provider connection failed: {type(e).__name__}")
 
     # Validate selected model
     if args.model not in model_list:
@@ -1137,7 +1156,7 @@ if __name__ == "__main__":
     )
 
     except Exception as e:
-        parser.error(f"LLM initialization failed: {e}")
+        parser.error(f"LLM initialization failed: {type(e).__name__}")
 
     print(f"Model '{args.model}' is compatible with IteraML.")
     cleanup_artifact()   

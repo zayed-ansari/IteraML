@@ -123,7 +123,7 @@ def check_model_compatibility(model):
         result["generation"] = True
 
     except Exception as e:
-        result["errors"]["generation"] = str(e)
+        result["errors"]["generation"] = type(e).__name__
         return result
 
     # Check supported structured output methods
@@ -153,7 +153,7 @@ def check_model_compatibility(model):
             break
 
         except Exception as e:
-            result["errors"][method] = str(e)
+            result["errors"][method] = type(e).__name__
 
     result["compatible"] = (
         result["generation"]
@@ -182,6 +182,18 @@ def safe_invoke(model, messages):
 
 	return response
 
+class TokenBudgetError(ValueError):
+    pass
+
+
+class StructuredOutputError(ValueError):
+    pass
+
+
+class EmptyStructuredOutputError(ValueError):
+    pass
+
+
 def safe_structured_invoke(model, messages):
     response = model.invoke(messages)
 
@@ -191,14 +203,14 @@ def safe_structured_invoke(model, messages):
         metadata.get("done_reason") == "length"
         or metadata.get("finish_reason") == "length"
     ):
-        raise ValueError("LLM exhausted its token budget")
+        raise TokenBudgetError("LLM exhausted its token budget")
 
     if response["parsing_error"] is not None:
-        raise ValueError( f"Structured output parsing failed: {response['parsing_error']}") from response['parsing_error']
+        raise StructuredOutputError("Structured output parsing failed") from response['parsing_error']
 	
 
     if response["parsed"] is None:
-        raise ValueError("LLM returned no structured output")
+        raise EmptyStructuredOutputError("LLM returned no structured output")
 
     return response["parsed"]
 

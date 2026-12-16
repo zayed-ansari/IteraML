@@ -1,0 +1,15 @@
+Build a functional React frontend for IteraML using all eight provided screen designs.
+Preserve the exact visual design, typography, colours and layout.
+Use reusable React components, shared layouts, client-side routing and consistent styling.
+Implement working sidebar navigation, CSV selection and local preview, form validation, dropdowns, tabs and collapsible panels.
+Use mock data for experiment execution, results and history.
+Keep API communication in a separate service layer so that a Python FastAPI backend can be integrated later.
+Do not implement machine learning, AI agents, authentication or database logic. An existing Python ML engine will be connected separately.
+Do not add unnecessary dependencies, paid services or external API integrations.
+Make the application runnable locally.
+Convert all eight provided HTML designs into one cohesive React application.
+Replace hardcoded HTML navigation paths with proper client-side routing. Reuse shared sidebar, layout, table, button and form components.
+Implement actual local CSV parsing and dataset preview rather than simulated upload redirects.
+Preserve mock experiment execution and results until the FastAPI backend is available.
+Use the supplied iteraml_design_system.md as the visual design reference.
+Ensure the application can run locally without requiring Gemini API calls, paid services or a cloud backend. You can hotlink images from the html

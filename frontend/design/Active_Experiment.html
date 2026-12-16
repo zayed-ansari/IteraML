@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IteraML — Active Experiment</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'canvas': '#0B0C0E',
+            'panel': '#111215',
+            'input': '#16181C',
+            'hover': '#1A1C21',
+            'border': '#23262C',
+            'text-primary': '#E6E7E9',
+            'text-secondary': '#9CA3AF',
+            'text-label': '#B8BEC8',
+            'accent': '#5E6AD2',
+            'accent-hover': '#6B77E0',
+            'accent-text': '#939DF5',
+            'on-accent': '#FFFFFF',
+            'status-ok': '#3FB950',
+            'status-warn': '#D29922',
+            'status-err': '#F85149',
+            'status-muted': '#484F58',
+          },
+          fontFamily: {
+            'sans': ['"Inter"', 'sans-serif'],
+            'mono': ['"JetBrains Mono"', 'monospace'],
+          },
+          fontSize: {
+            'xs': ['11px', { lineHeight: '16px' }],
+            'sm': ['12px', { lineHeight: '16px' }],
+            'base': ['13px', { lineHeight: '18px' }],
+            'md': ['14px', { lineHeight: '20px' }],
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '6px',
+            'full': '9999px',
+          },
+          spacing: {
+            '1': '4px',
+            '2': '8px',
+            '3': '12px',
+            '4': '16px',
+            '5': '20px',
+            '6': '24px',
+            'sidebar': '220px',
+            'sidebar-sm': '52px',
+            'topbar': '44px',
+            'row': '32px',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,300,0,0&display=block" rel="stylesheet">
+  <style>
+    html, body {
+      font-family: "Inter", sans-serif;
+      font-size: 13px;
+      background-color: #0B0C0E;
+      color: #E6E7E9;
+    }
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      font-size: 16px;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+    .table-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: #363B44 #111215;
+    }
+    .table-scroll::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .table-scroll::-webkit-scrollbar-track {
+      background: #111215;
+    }
+    .table-scroll::-webkit-scrollbar-thumb {
+      background-color: #363B44;
+      border-radius: 4px;
+      border: 2px solid #111215;
+    }
+    .table-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: #4A515D;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-text-primary font-sans text-base antialiased selection:bg-accent selection:text-on-accent overflow-x-hidden">
+
+  <div class="min-h-screen w-full flex bg-canvas overflow-x-hidden">
+
+    <!-- 1. Left Sidebar (220px, collapsible to 52px) -->
+    <aside id="sidebar" class="min-h-screen w-sidebar shrink-0 bg-panel border-r border-border flex flex-col justify-between">
+      <div class="flex flex-col">
+        <!-- Wordmark & Collapse Button -->
+        <div id="sidebar-header" class="h-topbar px-3 border-b border-border flex items-center justify-between">
+          <a id="sidebar-logo-link" href="../main-workspace-v2/MainWorkspaceV2.html" title="IteraML" class="flex items-center gap-2 min-w-0">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" class="shrink-0 text-accent">
+              <rect x="1.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="9.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <rect x="1.5" y="9.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.25"/>
+              <path d="M9.5 12H14.5M12 9.5V14.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/>
+            </svg>
+            <span id="sidebar-brand" class="font-sans font-semibold text-md text-text-primary tracking-tight truncate">IteraML</span>
+          </a>
+          <button
+            id="sidebar-toggle"
+            type="button"
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            aria-expanded="true"
+            class="p-1 rounded text-text-secondary hover:text-text-primary hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent shrink-0"
+          >
+            <span class="material-symbols-outlined">dock_to_right</span>
+          </button>
+        </div>
+
+        <!-- Primary Navigation (Experiments active) -->
+        <nav aria-label="Main navigation" class="p-2 flex flex-col gap-1 border-b border-border">
+          <a
+            href="../main-workspace-v2/MainWorkspaceV2.html"
+            title="Workspace"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover"
+          >
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">terminal</span>
+            <span class="sidebar-label truncate">Workspace</span>
+          </a>
+          <a
+            href="../experiment-history/ExperimentHistory.html"
+            title="Experiments"
+            aria-current="page"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded bg-input border border-border text-text-primary font-medium"
+          >
+            <span class="material-symbols-outlined text-accent shrink-0" aria-hidden="true">science</span>
+            <span class="sidebar-label truncate">Experiments</span>
+          </a>
+          <a
+            href="../settings/Settings.html"
+            title="Settings"
+            class="sidebar-nav-link flex items-center gap-2 px-2 py-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-hover"
+          >
+            <span class="material-symbols-outlined shrink-0" aria-hidden="true">tune</span>
+            <span class="sidebar-label truncate">Settings</span>
+          </a>
+        </nav>
+
+        <!-- Recent Runs -->
+        <div class="sidebar-label p-3 flex flex-col gap-2">
+          <span class="font-sans text-xs font-medium text-text-secondary uppercase tracking-wider">Recent runs</span>
+          <ul class="flex flex-col gap-1">
+            <li>
+              <a href="../experiment-results/ExperimentResults.html" class="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-hover text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" aria-hidden="true"></span>
+                  <span class="font-mono text-sm text-text-primary truncate">titanic-survival</span>
+                </span>
+                <span class="font-mono text-sm text-text-secondary tabular-nums shrink-0">0.84</span>
+              </a>
+            </li>
+            <li>
+              <a href="../active-experiment/ActiveExperiment.html" class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-input text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+                  <span class="font-mono text-sm text-text-primary truncate">pima-diabetes</span>
+                </span>
+                <span class="font-mono text-sm text-text-secondary tabular-nums shrink-0">0.78</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="sidebar-label px-3 py-2 border-t border-border text-xs text-text-secondary flex items-center justify-between">
+        <span class="truncate">Sample runs</span>
+        <span class="font-mono text-text-label">v0.4</span>
+      </div>
+    </aside>
+
+    <!-- 2. Main Shell -->
+    <div class="flex-1 min-w-0 flex flex-col min-h-screen bg-canvas">
+
+      <!-- Top Bar (44px) -->
+      <header class="h-topbar shrink-0 px-4 border-b border-border bg-canvas flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2 min-w-0">
+          <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-sm min-w-0">
+            <span class="text-text-secondary">Experiments</span>
+            <span class="text-status-muted">/</span>
+            <span class="font-mono text-text-primary font-medium truncate">pima-diabetes</span>
+          </nav>
+          <span class="text-border">|</span>
+          <div id="run-status-pill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-panel border border-border text-xs font-medium text-text-primary shrink-0">
+            <span id="run-status-dot" class="w-1.5 h-1.5 rounded-full bg-accent"></span>
+            <span id="run-status-text">Running · Iteration 2</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Cancel Confirmation Inline Bar -->
+          <div id="cancel-confirm-bar" hidden class="flex items-center gap-2 px-2.5 py-1 rounded bg-panel border border-status-err/50 text-xs">
+            <span class="text-text-primary">Cancel active run?</span>
+            <button id="cancel-keep-btn" type="button" class="px-2 py-0.5 rounded bg-input border border-border text-text-label hover:text-text-primary hover:bg-hover">
+              Keep running
+            </button>
+            <button id="cancel-confirm-btn" type="button" class="px-2 py-0.5 rounded bg-status-err text-on-accent font-medium hover:opacity-90">
+              Confirm cancel
+            </button>
+          </div>
+
+          <button
+            id="cancel-run-btn"
+            type="button"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-input border border-border text-sm text-text-label hover:text-status-err hover:border-status-err/50 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <span class="material-symbols-outlined text-sm" aria-hidden="true">stop_circle</span>
+            <span>Cancel run</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Compact Statistics Strip -->
+      <section aria-label="Experiment metrics" class="shrink-0 bg-panel border-b border-border grid grid-cols-4 divide-x divide-border">
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Elapsed time</span>
+          <span class="font-mono text-sm font-medium text-text-primary tabular-nums shrink-0">01m 42s</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">LLM calls</span>
+          <span class="font-mono text-sm font-medium text-text-primary tabular-nums shrink-0">14</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Improvement iteration</span>
+          <span class="font-mono text-sm font-medium text-text-primary tabular-nums shrink-0">2 / 5</span>
+        </div>
+        <div class="px-4 py-2 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-xs text-text-secondary truncate">Best CV score</span>
+          <span class="font-mono text-sm font-medium text-status-ok tabular-nums shrink-0">0.784 <span class="text-text-secondary font-sans text-xs font-normal">Recall</span></span>
+        </div>
+      </section>
+
+      <!-- Main Split Workspace -->
+      <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- LEFT: Agent Activity Timeline (380px) -->
+        <section aria-label="Agent activity" class="w-full lg:w-[380px] shrink-0 bg-panel border-b lg:border-b-0 lg:border-r border-border flex flex-col min-h-0">
+          <div class="px-4 py-2.5 border-b border-border flex items-center justify-between shrink-0">
+            <h1 class="text-xs font-medium text-text-label uppercase tracking-wider">Agent activity</h1>
+            <span class="font-mono text-xs text-text-secondary">Conditional graph · 10 steps</span>
+          </div>
+
+          <div class="flex-1 overflow-y-auto table-scroll p-4">
+            <ol class="relative flex flex-col gap-0">
+
+              <!-- Iteration 1 Group Label -->
+              <li class="pb-2 flex items-center justify-between">
+                <span class="font-mono text-xs font-medium text-text-secondary">ITERATION 1</span>
+                <span class="font-mono text-xs text-status-err">Failed at execution · Re-routed</span>
+              </li>
+
+              <!-- 1. Analyst (Completed) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-ok border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Analyst</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 1</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">4.2s</span>
+                    <span class="text-xs text-status-ok">Completed</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Target Outcome · Binary classification · Recall</p>
+              </li>
+
+              <!-- 2. Validator (Completed) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-ok border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Validator</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 1</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">1.8s</span>
+                    <span class="text-xs text-status-ok">Completed</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Schema verified · 768 rows · 0 leakage flags</p>
+              </li>
+
+              <!-- 3. Coder (Completed) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-ok border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Coder</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 1</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">6.4s</span>
+                    <span class="text-xs text-status-ok">Completed</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Generated baseline LogisticRegression + LightGBM</p>
+              </li>
+
+              <!-- 4. Dependency Setup (Skipped) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-muted border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-label truncate">Dependency Setup</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 1</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">0.0s</span>
+                    <span class="text-xs text-text-secondary">Skipped</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Packages satisfied in .venv (scikit-learn, lightgbm)</p>
+              </li>
+
+              <!-- 5. Code Execution (Failed) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-err border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Code Execution</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 1</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">3.1s</span>
+                    <span class="text-xs text-status-err">Failed</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-status-err truncate">ConvergenceWarning + NaN recall on unscaled fold 3</p>
+              </li>
+
+              <!-- 6. Diagnose (Completed + Conditional Route) -->
+              <li class="relative pl-6 pb-4 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-ok border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Diagnose</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 1</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">2.9s</span>
+                    <span class="text-xs text-status-ok">Completed</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Added StandardScaler + zero-imputation fix</p>
+                <div class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-input border border-border font-mono text-xs text-accent-text">
+                  <span class="material-symbols-outlined text-xs" aria-hidden="true">alt_route</span>
+                  <span>Routed → Coder (Iter 2)</span>
+                </div>
+              </li>
+
+              <!-- Iteration 2 Group Label -->
+              <li class="pt-1 pb-2 border-t border-border flex items-center justify-between">
+                <span class="font-mono text-xs font-medium text-text-primary">ITERATION 2</span>
+                <span class="font-mono text-xs text-accent-text">Active branch</span>
+              </li>
+
+              <!-- 7. Coder (Iter 2 - Completed) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-ok border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Coder</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 2</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">5.7s</span>
+                    <span class="text-xs text-status-ok">Completed</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Patched pipeline with StratifiedKFold(5) + scaler</p>
+              </li>
+
+              <!-- 8. Code Execution (Iter 2 - Completed) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-status-ok border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Code Execution</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 2</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">11.4s</span>
+                    <span class="text-xs text-status-ok">Completed</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">5-fold CV Recall: 0.784 · ROC-AUC: 0.831</p>
+              </li>
+
+              <!-- 9. Improve (Iter 2 - Running) -->
+              <li class="relative pl-6 pb-3.5 border-l border-border ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-accent border-2 border-panel" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-primary truncate">Improve</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-accent-text">Iter 2</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-primary tabular-nums">14.2s</span>
+                    <span class="text-xs text-accent-text font-medium">Running</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-label truncate">Evaluating class_weight &amp; Glucose/BMI interaction</p>
+              </li>
+
+              <!-- 10. Finalize (Pending) -->
+              <li class="relative pl-6 pb-1 ml-2">
+                <span class="absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full bg-input border border-border" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-medium text-text-secondary truncate">Finalize</span>
+                    <span class="font-mono text-xs px-1.5 py-0.2 rounded-sm bg-input border border-border text-text-secondary">Iter 2</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="font-mono text-xs text-text-secondary tabular-nums">—</span>
+                    <span class="text-xs text-text-secondary">Pending</span>
+                  </div>
+                </div>
+                <p class="mt-0.5 text-xs text-text-secondary truncate">Export best model &amp; evaluation report</p>
+              </li>
+
+            </ol>
+          </div>
+        </section>
+
+        <!-- RIGHT: Execution Details (Tabbed) -->
+        <section aria-label="Execution details" class="flex-1 min-w-0 bg-canvas flex flex-col min-h-0">
+
+          <!-- Tabs Header -->
+          <div class="px-4 border-b border-border bg-panel flex items-center justify-between gap-4 shrink-0">
+            <div role="tablist" aria-label="Execution detail views" class="flex items-center gap-1 -mb-px">
+              <button
+                type="button"
+                role="tab"
+                data-tab="activity"
+                aria-selected="false"
+                class="exec-tab px-3 py-2.5 text-sm font-medium border-b-2 border-transparent text-text-secondary hover:text-text-primary"
+              >
+                Activity
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-tab="logs"
+                aria-selected="true"
+                class="exec-tab px-3 py-2.5 text-sm font-medium border-b-2 border-accent text-text-primary"
+              >
+                Terminal Logs
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-tab="code"
+                aria-selected="false"
+                class="exec-tab px-3 py-2.5 text-sm font-medium border-b-2 border-transparent text-text-secondary hover:text-text-primary"
+              >
+                Generated Code
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-tab="plan"
+                aria-selected="false"
+                class="exec-tab px-3 py-2.5 text-sm font-medium border-b-2 border-transparent text-text-secondary hover:text-text-primary"
+              >
+                Project Plan
+              </button>
+            </div>
+
+            <!-- Contextual Sub-controls -->
+            <div id="logs-controls" class="flex items-center gap-3">
+              <label class="inline-flex items-center gap-1.5 text-xs text-text-label cursor-pointer select-none">
+                <input id="autoscroll-toggle" type="checkbox" checked class="rounded-sm bg-input border-border text-accent focus:ring-accent focus:ring-offset-0 w-3.5 h-3.5">
+                <span>Auto-scroll</span>
+              </label>
+            </div>
+
+            <div id="code-controls" hidden class="flex items-center gap-2">
+              <span class="font-mono text-xs text-text-secondary">train_pima_iter2.py</span>
+              <button
+                id="copy-code-btn"
+                type="button"
+                class="inline-flex items-center gap-1 px-2 py-1 rounded bg-input border border-border text-xs text-text-label hover:text-text-primary hover:bg-hover"
+              >
+                <span class="material-symbols-outlined text-xs" aria-hidden="true">content_copy</span>
+                <span id="copy-code-label">Copy</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Tab 1: Activity (Structured Routing & Metrics Log) -->
+          <div id="panel-activity" role="tabpanel" hidden class="flex-1 min-h-0 overflow-y-auto table-scroll p-4">
+            <div class="border border-border rounded bg-panel overflow-hidden">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-border bg-input text-xs text-text-secondary uppercase tracking-wider">
+                    <th class="px-3 py-2 font-medium">Time</th>
+                    <th class="px-3 py-2 font-medium">Agent</th>
+                    <th class="px-3 py-2 font-medium">Iter</th>
+                    <th class="px-3 py-2 font-medium">Event</th>
+                    <th class="px-3 py-2 font-medium text-right">Duration</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border text-sm">
+                  <tr class="hover:bg-hover">
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:04:12</td>
+                    <td class="px-3 py-2 font-medium text-text-primary">Analyst</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">1</td>
+                    <td class="px-3 py-2 text-text-label">Inferred binary classification on <span class="font-mono text-text-primary">Outcome</span>; selected Recall as primary metric.</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary text-right">4.2s</td>
+                  </tr>
+                  <tr class="hover:bg-hover">
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:04:18</td>
+                    <td class="px-3 py-2 font-medium text-text-primary">Validator</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">1</td>
+                    <td class="px-3 py-2 text-text-label">Verified 768 rows × 9 cols; flagged biological zeros in <span class="font-mono text-text-primary">Insulin</span>, <span class="font-mono text-text-primary">Glucose</span>.</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary text-right">1.8s</td>
+                  </tr>
+                  <tr class="hover:bg-hover">
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:04:25</td>
+                    <td class="px-3 py-2 font-medium text-text-primary">Coder</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">1</td>
+                    <td class="px-3 py-2 text-text-label">Wrote baseline <span class="font-mono text-text-primary">train_pima_iter1.py</span> (LogisticRegression + LightGBM).</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary text-right">6.4s</td>
+                  </tr>
+                  <tr class="hover:bg-hover">
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:04:28</td>
+                    <td class="px-3 py-2 font-medium text-status-err">Code Execution</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">1</td>
+                    <td class="px-3 py-2 text-status-err">Failed: LogisticRegression failed to converge on unscaled features (fold 3).</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary text-right">3.1s</td>
+                  </tr>
+                  <tr class="hover:bg-hover">
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:04:31</td>
+                    <td class="px-3 py-2 font-medium text-text-primary">Diagnose</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">1</td>
+                    <td class="px-3 py-2 text-text-label">Routed back to <span class="font-mono text-accent">Coder (Iter 2)</span> with StandardScaler + median zero-imputation.</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary text-right">2.9s</td>
+                  </tr>
+                  <tr class="hover:bg-hover">
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:04:49</td>
+                    <td class="px-3 py-2 font-medium text-text-primary">Code Execution</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">2</td>
+                    <td class="px-3 py-2 text-status-ok">Completed 5-fold StratifiedCV: Recall 0.784, Precision 0.712, ROC-AUC 0.831.</td>
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary text-right">11.4s</td>
+                  </tr>
+                  <tr class="hover:bg-hover">
+                    <td class="px-3 py-2 font-mono text-xs text-text-secondary">09:05:03</td>
+                    <td class="px-3 py-2 font-medium text-accent">Improve</td>
+                    <td class="px-3 py-2 font-mono text-xs text-accent">2</td>
+                    <td class="px-3 py-2 text-text-primary">Running hyperparameter sweep on C and class_weight={0:1, 1:1.8}.</td>
+                    <td class="px-3 py-2 font-mono text-xs text-accent text-right">14.2s…</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tab 2: Terminal Logs (Default Active) -->
+          <div id="panel-logs" role="tabpanel" class="flex-1 min-h-0 flex flex-col bg-canvas">
+            <div id="terminal-output" class="flex-1 overflow-y-auto table-scroll p-4 font-mono text-sm leading-relaxed space-y-1">
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:10.012</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">Initializing experiment <span class="text-text-primary">pima-diabetes</span> (provider=openai, model=gpt-4.1)</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:12.104</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Analyst] Loaded diabetes.csv (768 rows, 9 columns). Inferred target=<span class="text-text-primary">Outcome</span>, metric=<span class="text-text-primary">recall</span>.</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:16.440</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Validator] Schema check passed. Class balance: 500 negative (65.1%), 268 positive (34.9%).</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:18.215</span>
+                <span class="text-status-warn shrink-0 w-16">[WARN]</span>
+                <span class="text-status-warn">[Validator] Detected zero values in physiological columns: Insulin(374), SkinThickness(227), Glucose(5).</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:24.801</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Coder:1] Generated pipeline script <span class="text-text-primary">artifacts/train_pima_iter1.py</span></span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:24.832</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-secondary">[Dependency] Skipped: scikit-learn==1.5.2, lightgbm==4.5.0, pandas==2.2.3 already installed.</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:27.910</span>
+                <span class="text-status-err shrink-0 min-w-[68px]">[ERROR]</span>
+                <span class="text-status-err">[Exec:1] ConvergenceWarning: lbfgs failed to converge (status=1). Fold 3 recall=NaN due to zero-division.</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:30.844</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Diagnose:1] Root cause: unscaled features + missing zero-imputation. Routing → <span class="text-accent-text">Coder (Iter 2)</span>.</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:36.512</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Coder:2] Updated <span class="text-text-primary">artifacts/train_pima_iter2.py</span> with SimpleImputer(median) + StandardScaler.</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:41.003</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Exec:2] Fold 1/5 — recall: 0.778, roc_auc: 0.824</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:43.118</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Exec:2] Fold 2/5 — recall: 0.796, roc_auc: 0.841</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:45.290</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Exec:2] Fold 3/5 — recall: 0.774, roc_auc: 0.819</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:47.412</span>
+                <span class="text-text-secondary shrink-0 w-16">[INFO]</span>
+                <span class="text-text-label">[Exec:2] Fold 4/5 — recall: 0.792, roc_auc: 0.838</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:04:49.554</span>
+                <span class="text-status-ok shrink-0 w-16">[OK]</span>
+                <span class="text-status-ok">[Exec:2] Mean 5-fold CV Recall = 0.784 (±0.009) · New best model saved.</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="text-text-secondary shrink-0">09:05:03.120</span>
+                <span class="text-accent-text shrink-0 w-16">[RUN]</span>
+                <span class="text-text-primary">[Improve:2] Testing interpretable interaction term Glucose*BMI and class_weight={0: 1.0, 1: 1.8}...</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: Generated Code -->
+          <div id="panel-code" role="tabpanel" hidden class="flex-1 min-h-0 overflow-auto table-scroll bg-canvas p-4">
+            <pre id="generated-code-block" class="font-mono text-sm leading-relaxed text-text-primary"><code><span class="text-text-secondary"># Iter 2 — Interpretable Logistic Regression Pipeline (Stratified 5-Fold CV)</span>
+<span class="text-accent">import</span> numpy <span class="text-accent">as</span> np
+<span class="text-accent">import</span> pandas <span class="text-accent">as</span> pd
+<span class="text-accent">from</span> sklearn.compose <span class="text-accent">import</span> ColumnTransformer
+<span class="text-accent">from</span> sklearn.impute <span class="text-accent">import</span> SimpleImputer
+<span class="text-accent">from</span> sklearn.linear_model <span class="text-accent">import</span> LogisticRegression
+<span class="text-accent">from</span> sklearn.model_selection <span class="text-accent">import</span> StratifiedKFold, cross_validate
+<span class="text-accent">from</span> sklearn.pipeline <span class="text-accent">import</span> Pipeline
+<span class="text-accent">from</span> sklearn.preprocessing <span class="text-accent">import</span> StandardScaler
+
+ZERO_AS_MISSING = [<span class="text-status-ok">"Glucose"</span>, <span class="text-status-ok">"BloodPressure"</span>, <span class="text-status-ok">"SkinThickness"</span>, <span class="text-status-ok">"Insulin"</span>, <span class="text-status-ok">"BMI"</span>]
+
+df = pd.read_csv(<span class="text-status-ok">"diabetes.csv"</span>)
+X = df.drop(columns=[<span class="text-status-ok">"Outcome"</span>])
+y = df[<span class="text-status-ok">"Outcome"</span>]
+
+X[ZERO_AS_MISSING] = X[ZERO_AS_MISSING].replace(<span class="text-status-warn">0</span>, np.nan)
+
+preprocessor = ColumnTransformer(
+    transformers=[
+        (<span class="text-status-ok">"num"</span>, Pipeline([
+            (<span class="text-status-ok">"imputer"</span>, SimpleImputer(strategy=<span class="text-status-ok">"median"</span>)),
+            (<span class="text-status-ok">"scaler"</span>, StandardScaler()),
+        ]), X.columns.tolist())
+    ]
+)
+
+model = Pipeline([
+    (<span class="text-status-ok">"prep"</span>, preprocessor),
+    (<span class="text-status-ok">"clf"</span>, LogisticRegression(C=<span class="text-status-warn">0.5</span>, class_weight=<span class="text-status-ok">"balanced"</span>, max_iter=<span class="text-status-warn">1000</span>, random_state=<span class="text-status-warn">42</span>)),
+])
+
+cv = StratifiedKFold(n_splits=<span class="text-status-warn">5</span>, shuffle=<span class="text-accent">True</span>, random_state=<span class="text-status-warn">42</span>)
+scores = cross_validate(model, X, y, cv=cv, scoring=[<span class="text-status-ok">"recall"</span>, <span class="text-status-ok">"roc_auc"</span>])
+<span class="text-accent">print</span>(<span class="text-status-ok">f"CV Recall: {scores['test_recall'].mean():.3f}"</span>)</code></pre>
+          </div>
+
+          <!-- Tab 4: Project Plan -->
+          <div id="panel-plan" role="tabpanel" hidden class="flex-1 min-h-0 overflow-y-auto table-scroll p-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="border border-border rounded bg-panel p-4 flex flex-col gap-3">
+                <h2 class="text-xs font-medium text-text-label uppercase tracking-wider">Task &amp; Objective</h2>
+                <dl class="grid grid-cols-2 gap-y-2.5 text-sm">
+                  <dt class="text-text-secondary">Inferred task</dt>
+                  <dd class="font-mono text-text-primary">Binary Classification</dd>
+                  <dt class="text-text-secondary">Target column</dt>
+                  <dd class="font-mono text-accent">Outcome</dd>
+                  <dt class="text-text-secondary">Primary metric</dt>
+                  <dd class="font-mono text-text-primary">Recall (positive=1)</dd>
+                  <dt class="text-text-secondary">Secondary metric</dt>
+                  <dd class="font-mono text-text-primary">ROC-AUC</dd>
+                  <dt class="text-text-secondary">Validation</dt>
+                  <dd class="font-mono text-text-primary">StratifiedKFold (k=5)</dd>
+                </dl>
+              </div>
+
+              <div class="border border-border rounded bg-panel p-4 flex flex-col gap-3">
+                <h2 class="text-xs font-medium text-text-label uppercase tracking-wider">Preprocessing Strategy</h2>
+                <ul class="space-y-2 text-sm text-text-label">
+                  <li class="flex items-start gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-status-ok mt-1.5 shrink-0"></span>
+                    <span>Replace impossible physiological zeros with <span class="font-mono text-text-primary">NaN</span> across 5 clinical columns.</span>
+                  </li>
+                  <li class="flex items-start gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-status-ok mt-1.5 shrink-0"></span>
+                    <span>Fit <span class="font-mono text-text-primary">SimpleImputer(median)</span> inside CV folds to prevent leakage.</span>
+                  </li>
+                  <li class="flex items-start gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-status-ok mt-1.5 shrink-0"></span>
+                    <span>Apply <span class="font-mono text-text-primary">StandardScaler</span> for linear interpretability.</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div class="md:col-span-2 border border-border rounded bg-panel p-4 flex flex-col gap-3">
+                <h2 class="text-xs font-medium text-text-label uppercase tracking-wider">Candidate Models (Prioritizing Interpretability)</h2>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div class="p-3 rounded bg-input border border-accent/60">
+                    <div class="flex items-center justify-between">
+                      <span class="font-mono text-sm font-medium text-text-primary">LogisticRegression</span>
+                      <span class="font-mono text-xs text-status-ok">0.784</span>
+                    </div>
+                    <p class="mt-1 text-xs text-text-secondary">L2 penalty · balanced weights · current best</p>
+                  </div>
+                  <div class="p-3 rounded bg-input border border-border">
+                    <div class="flex items-center justify-between">
+                      <span class="font-mono text-sm font-medium text-text-primary">DecisionTree</span>
+                      <span class="font-mono text-xs text-text-secondary">Queued</span>
+                    </div>
+                    <p class="mt-1 text-xs text-text-secondary">max_depth=4 · explicit clinical rules</p>
+                  </div>
+                  <div class="p-3 rounded bg-input border border-border">
+                    <div class="flex items-center justify-between">
+                      <span class="font-mono text-sm font-medium text-text-primary">LightGBM</span>
+                      <span class="font-mono text-xs text-text-secondary">Queued</span>
+                    </div>
+                    <p class="mt-1 text-xs text-text-secondary">SHAP-explained shallow trees (num_leaves=15)</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('sidebar');
+      const sidebarHeader = document.getElementById('sidebar-header');
+      const sidebarLogoLink = document.getElementById('sidebar-logo-link');
+      const toggleBtn = document.getElementById('sidebar-toggle');
+      const labels = document.querySelectorAll('.sidebar-label');
+      const navLinks = document.querySelectorAll('.sidebar-nav-link');
+      const brand = document.getElementById('sidebar-brand');
+
+      toggleBtn.addEventListener('click', () => {
+        const expanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+        const collapsed = expanded;
+        toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        toggleBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        toggleBtn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        sidebar.classList.toggle('w-sidebar', !collapsed);
+        sidebar.classList.toggle('w-sidebar-sm', collapsed);
+        if (sidebarHeader) {
+          sidebarHeader.classList.toggle('h-topbar', !collapsed);
+          sidebarHeader.classList.toggle('px-3', !collapsed);
+          sidebarHeader.classList.toggle('justify-between', !collapsed);
+          sidebarHeader.classList.toggle('py-2.5', collapsed);
+          sidebarHeader.classList.toggle('px-0', collapsed);
+          sidebarHeader.classList.toggle('flex-col', collapsed);
+          sidebarHeader.classList.toggle('justify-center', collapsed);
+          sidebarHeader.classList.toggle('gap-2', collapsed);
+        }
+        if (sidebarLogoLink) {
+          sidebarLogoLink.classList.toggle('gap-2', !collapsed);
+          sidebarLogoLink.classList.toggle('justify-center', collapsed);
+        }
+        brand.hidden = collapsed;
+        labels.forEach(el => { el.hidden = collapsed; });
+        navLinks.forEach(link => {
+          link.classList.toggle('gap-2', !collapsed);
+          link.classList.toggle('px-2', !collapsed);
+          link.classList.toggle('justify-center', collapsed);
+          link.classList.toggle('px-0', collapsed);
+        });
+      });
+
+      const tabs = document.querySelectorAll('.exec-tab');
+      const panels = {
+        activity: document.getElementById('panel-activity'),
+        logs: document.getElementById('panel-logs'),
+        code: document.getElementById('panel-code'),
+        plan: document.getElementById('panel-plan'),
+      };
+      const logsControls = document.getElementById('logs-controls');
+      const codeControls = document.getElementById('code-controls');
+
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          const target = tab.dataset.tab;
+          tabs.forEach(t => {
+            const active = t.dataset.tab === target;
+            t.setAttribute('aria-selected', String(active));
+            t.classList.toggle('border-accent', active);
+            t.classList.toggle('text-text-primary', active);
+            t.classList.toggle('border-transparent', !active);
+            t.classList.toggle('text-text-secondary', !active);
+          });
+          Object.entries(panels).forEach(([key, panel]) => {
+            panel.hidden = key !== target;
+          });
+          logsControls.hidden = target !== 'logs';
+          codeControls.hidden = target !== 'code';
+        });
+      });
+
+      const cancelBtn = document.getElementById('cancel-run-btn');
+      const confirmBar = document.getElementById('cancel-confirm-bar');
+      const keepBtn = document.getElementById('cancel-keep-btn');
+      const confirmBtn = document.getElementById('cancel-confirm-btn');
+      const statusText = document.getElementById('run-status-text');
+      const statusDot = document.getElementById('run-status-dot');
+
+      cancelBtn.addEventListener('click', () => {
+        cancelBtn.hidden = true;
+        confirmBar.hidden = false;
+      });
+      keepBtn.addEventListener('click', () => {
+        confirmBar.hidden = true;
+        cancelBtn.hidden = false;
+      });
+      confirmBtn.addEventListener('click', () => {
+        confirmBar.hidden = true;
+        statusText.textContent = 'Cancelled · Iteration 2';
+        statusDot.classList.remove('bg-accent');
+        statusDot.classList.add('bg-status-err');
+      });
+
+      const copyBtn = document.getElementById('copy-code-btn');
+      const copyLabel = document.getElementById('copy-code-label');
+      const codeBlock = document.getElementById('generated-code-block');
+      copyBtn.addEventListener('click', () => {
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(codeBlock.textContent || '');
+        }
+        copyLabel.textContent = 'Copied';
+        setTimeout(() => { copyLabel.textContent = 'Copy'; }, 1500);
+      });
+      if (window.location.search.includes('resumed=1')) {
+        statusText.textContent = 'Running · Iteration 2 (Resumed)';
+      }
+
+      const timelineItems = document.querySelectorAll('section[aria-label="Agent activity"] ol li');
+      timelineItems.forEach(li => {
+        const text = li.textContent || '';
+        if (text.includes('Validator')) {
+          li.classList.add('cursor-pointer', 'hover:bg-hover/40', 'rounded-sm');
+          li.title = 'Simulate outlier approval pause → Outlier Approval';
+          li.addEventListener('click', () => {
+            window.location.href = '../active-experiment-paused/ActiveExperimentPaused.html';
+          });
+        } else if (text.includes('Improve') || text.includes('Finalize')) {
+          li.classList.add('cursor-pointer', 'hover:bg-hover/40', 'rounded-sm');
+          li.title = 'Simulate experiment completion → Experiment Results';
+          li.addEventListener('click', () => {
+            window.location.href = '../experiment-results/ExperimentResults.html';
+          });
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
