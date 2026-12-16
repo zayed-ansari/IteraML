@@ -123,7 +123,7 @@ def check_model_compatibility(model):
         result["generation"] = True
 
     except Exception as e:
-        result["errors"]["generation"] = str(e)
+        result["errors"]["generation"] = type(e).__name__
         return result
 
     # Check supported structured output methods
@@ -153,7 +153,7 @@ def check_model_compatibility(model):
             break
 
         except Exception as e:
-            result["errors"][method] = str(e)
+            result["errors"][method] = type(e).__name__
 
     result["compatible"] = (
         result["generation"]

@@ -31,6 +31,10 @@ experiments = {}
 experiments_lock = Lock()
 initialize_db()
 
+class ExperimentBusyError(Exception):
+    pass
+
+
 def create_experiment():
     experiment_id = str(uuid4())
 
@@ -44,6 +48,20 @@ def create_experiment():
     }
 
     with experiments_lock:
+        active_statuses = {
+            "queued",
+            "running",
+            "awaiting_approval"
+        }
+
+        if any(
+            exp["status"] in active_statuses
+            for exp in experiments.values()
+        ):
+            raise ExperimentBusyError(
+                "Another experiment is already active."
+            )
+
         persist_experiment(record)
         experiments[experiment_id] = record
 
@@ -57,6 +75,16 @@ def update_experiment(experiment_id, **kwargs):
             **experiments[experiment_id],
             **kwargs
         }
+
+        terminal_statuses = {
+            "completed",
+            "partial_success",
+            "failed"
+        }
+
+        if updated["status"] in terminal_statuses:
+            for field in ("llm_context", "agent", "config"):
+                updated.pop(field, None)
 
         persist_experiment(updated)
         experiments[experiment_id] = updated

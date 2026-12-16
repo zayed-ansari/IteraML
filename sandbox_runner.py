@@ -1,3 +1,5 @@
+import selectors
+import time
 import os 
 import subprocess 
 from pathlib import Path
@@ -22,6 +24,7 @@ def run_in_sandbox(
     command = [
         'docker', 'run',
         '--rm',
+        '--log-driver', 'none',
         '--network', "none",
         '--name', container_name,
         '--memory', '2g',
@@ -37,53 +40,108 @@ def run_in_sandbox(
         image,
         'python', script_name
     ]
+    max_output = 1024 * 1024
+    stdout = bytearray()
+    stderr = bytearray()
+    deadline = time.monotonic() + timeout
+
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE
+    )
+
     try:
-        return subprocess.run(
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ, stdout)
+            selector.register(process.stderr, selectors.EVENT_READ, stderr)
+
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+
+                for key, _ in selector.select(timeout=remaining):
+                    chunk = os.read(key.fileobj.fileno(), 8192)
+
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        continue
+
+                    if len(stdout) + len(stderr) + len(chunk) > max_output:
+                        return subprocess.CompletedProcess(
+                            command,
+                            1,
+                            stdout.decode("utf-8", errors="replace"),
+                            "Sandbox output exceeded the 1 MiB limit."
+                        )
+
+                    key.data.extend(chunk)
+
+        remaining = max(0, deadline - time.monotonic())
+        returncode = process.wait(timeout=remaining)
+
+        return subprocess.CompletedProcess(
             command,
-            capture_output=True,
-            text=True,
-            timeout=timeout
+            returncode,
+            stdout.decode("utf-8", errors="replace"),
+            stderr.decode("utf-8", errors="replace")
         )
 
     finally:
+        if process.poll() is None:
+            process.kill()
+
+        process.wait()
+        process.stdout.close()
+        process.stderr.close()
+
         subprocess.run(
-            ['docker', 'rm', '-f', container_name],
-            capture_output=True,
-            timeout=15
+            ["docker", "rm", "-f", container_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30
         )
+
+
+def cleanup_workspace(workspace: Path) -> None:
+    workspace = Path(workspace)
+    root = Path("sandbox/runs").resolve()
+
+    if workspace.is_symlink():
+        raise ValueError("Workspace cannot be a symbolic link")
+
+    workspace = workspace.resolve()
+
+    if workspace.parent != root:
+        raise ValueError("Invalid workspace cleanup path")
+
+    if workspace.exists():
+        shutil.rmtree(workspace)
+
 
 def prepare_workspace(
     dataset_path: str,
     script_path: str,
     evaluation_path: str = "evaluation.py"
-    ) -> Path:
+) -> Path:
 
     run_id = uuid4().hex[:12]
+    workspace = Path("sandbox/runs") / run_id
 
-    workspace =  Path("sandbox/runs") / run_id
+    workspace.mkdir(parents=True, exist_ok=False)
 
-    workspace.mkdir(
-        parents=True,
-        exist_ok=False
-    )
-
-    shutil.copyfile(
-        dataset_path,
-        workspace / 'dataset.csv'
-    )
-
-    shutil.copyfile(
-        script_path,
-        workspace / 'model.py'
-    )
-
-
-    shutil.copyfile(
-        evaluation_path,
-        workspace / 'evaluation.py'
-    )
+    try:
+        shutil.copyfile(dataset_path, workspace / "dataset.csv")
+        shutil.copyfile(script_path, workspace / "model.py")
+        shutil.copyfile(evaluation_path, workspace / "evaluation.py")
+    except Exception:
+        cleanup_workspace(workspace)
+        raise
 
     return workspace.resolve()
+
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name

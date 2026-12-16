@@ -8,8 +8,12 @@ from pydantic import Field, BaseModel, SecretStr
 from typing import Literal
 from providers import get_available_models
 from backend.experiments import (
-    executor, create_experiment, get_experiment, 
-    execute_experiment
+    executor,
+    create_experiment,
+    get_experiment,
+    execute_experiment,
+    ExperimentBusyError,
+    update_experiment
 )
 from fastapi.responses import FileResponse
 from backend.experiments import submit_approval
@@ -240,18 +244,38 @@ def start_experiment(request: ExperimentRequest):
             detail="API key is required"
         )
 
-    experiment_id = create_experiment()
+    try:
+        experiment_id = create_experiment()
 
-    executor.submit(
-        execute_experiment,
-        experiment_id,
-        dataset_path,
-        request.user_query,
-        request.provider,
-        request.model,
-        api_key,
-        request.target_score
-    )
+    except ExperimentBusyError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc)
+        ) from exc
+
+    try:
+        executor.submit(
+            execute_experiment,
+            experiment_id,
+            dataset_path,
+            request.user_query,
+            request.provider,
+            request.model,
+            api_key,
+            request.target_score
+        )
+
+    except RuntimeError as exc:
+        update_experiment(
+            experiment_id,
+            status="failed",
+            error="Experiment submission failed."
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Experiment service unavailable."
+        ) from exc
 
     return {
         "experiment_id": experiment_id,
